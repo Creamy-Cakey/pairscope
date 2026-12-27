@@ -6,4 +6,5 @@ web/engine.js
 web/*.map
 reports/
 node_modules/
+dist/
 

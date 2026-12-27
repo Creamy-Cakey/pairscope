@@ -1,0 +1,41 @@
+name: PairScope checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Library and examples
+        run: |
+          moon version --all
+          moon fmt --check
+          moon check --target js,wasm-gc,wasm --deny-warn
+          moon build --target js,wasm-gc,wasm
+          moon test --target js,wasm-gc,wasm --deny-warn
+          moon coverage analyze -p pairscope/audit
+          moon run cmd/example --target wasm-gc
+          moon package --list
+      - name: Compiled engine, independent references and interface contracts
+        run: |
+          node tools/build.mjs
+          node qa/oracle.mjs --cases 5000 --seed 0xab1234
+          node qa/cli.mjs
+          node qa/verify.mjs --self-test
+          node bin/pairscope.mjs examples/rgb.csv examples/depth.csv --format json | node qa/verify.mjs -
+          node bench/scale.mjs
+          node tools/offline.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PairScope-offline
+          path: dist/PairScope.html
+          if-no-files-found: error
+

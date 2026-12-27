@@ -1,0 +1,5 @@
+import {
+  "pairscope/audit" @align,
+}
+
+pkgtype(kind: "executable")
