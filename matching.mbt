@@ -258,6 +258,16 @@ pub fn audit(
   let offset = window_value(offset_ms, true)
   let left = parse_stream(left_text, unit, "左轨")
   let right = parse_stream(right_text, unit, "右轨")
+  run_report(left, right, tolerance, offset)
+}
+
+///|
+fn run_report(
+  left : Array[Stamp],
+  right : Array[Stamp],
+  tolerance : Int64,
+  offset : Int64,
+) -> Report raise AuditError {
   let nearest = []
   let edges = candidates(left, right, tolerance, offset, nearest)
   let optimal = ordered(edges, right.length())

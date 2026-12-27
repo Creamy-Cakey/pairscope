@@ -1,0 +1,58 @@
+// Generated file, DON'T EDIT IT
+package "pairscope/audit"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn analyze(String, String, String, String, String) -> String
+
+pub fn audit(String, String, String, String, String) -> Report raise AuditError
+
+pub fn parse_stream(String, String, String) -> Array[Stamp] raise AuditError
+
+// Errors
+#derive(@debug.Debug)
+pub suberror AuditError {
+  Invalid(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Pair {
+  a : Int32
+  b : Int32
+  residual : Int64
+}
+
+pub struct Report {
+  left : Array[Stamp]
+  right : Array[Stamp]
+  offset : Int64
+  tolerance : Int64
+  candidates : Int32
+  tight_ns : Int64
+  nearest : Array[Pair]
+  greedy : Array[Pair]
+  optimal : Array[Pair]
+  curve : Array[(Int64, Int32)]
+}
+pub fn Report::json(Self) -> @json.Json
+
+type Series
+pub fn Series::compare(Self, Int64, Int64) -> Report raise AuditError
+pub fn Series::count_within(Self, Int64, Int64) -> Int32 raise AuditError
+pub fn Series::from_ns(Array[Int64], Array[Int64]) -> Self raise AuditError
+pub fn Series::tolerance_for(Self, Int32, Int64) -> Int64? raise AuditError
+
+#derive(Eq, @debug.Debug)
+pub struct Stamp {
+  line : Int32
+  ns : Int64
+}
+
+// Type aliases
+
+// Traits
