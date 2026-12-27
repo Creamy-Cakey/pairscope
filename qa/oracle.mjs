@@ -164,6 +164,19 @@ function sample(label,a,right,t,shift=0n,unit='ns') {
     }
     const optimum=auditPairs(got.optimal,'optimal',a,b,t)
     assert.deepEqual(optimum,dense(a,b,t),'optimal [count, cost_ns]')
+    const ca=new Set(got.cover.a), cb=new Set(got.cover.b)
+    assert.equal(ca.size+cb.size,optimum[0],"upper and lower bounds agree")
+    const matched=new Set(got.optimal.pairs.map(p=>p[0]))
+    const outside=[],contended=[]
+    for (const [i,x] of a.entries()) {
+      let possible=false
+      for (const [j,y] of b.entries()) if (y>=x-t && y<=x+t) {
+        assert(ca.has(i)||cb.has(j),'an uncovered candidate refutes the certificate')
+        possible=true
+      }
+      if (!matched.has(i)) (possible?contended:outside).push(i)
+    }
+    assert.deepEqual(got.unmatched,{outside,contended})
     const tight=BigInt(got.tight_ns)
     assert(tight>=0n && tight<=t && Math.round(got.tight_ms*1e6)===Number(tight))
     assert.equal(dense(a,b,tight)[0],optimum[0],'tight tolerance must retain optimal count')

@@ -16,6 +16,7 @@ pub struct Report {
   tolerance : Int64
   candidates : Int32
   tight_ns : Int64
+  certificate : Certificate
   nearest : Array[Pair]
   greedy : Array[Pair]
   optimal : Array[Pair]
@@ -271,6 +272,7 @@ fn run_report(
   let nearest = []
   let edges = candidates(left, right, tolerance, offset, nearest)
   let optimal = ordered(edges, right.length())
+  let certificate = certify(left.length(), right.length(), edges, optimal)
   let greedy = cheapest_first(edges, left.length(), right.length())
   {
     left,
@@ -278,6 +280,7 @@ fn run_report(
     tolerance,
     offset,
     candidates: edges.length(),
+    certificate,
     tight_ns: tight_limit(left, right, tolerance, offset, optimal.length()),
     nearest,
     greedy,

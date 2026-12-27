@@ -61,6 +61,14 @@ pub fn Report::json(self : Report) -> Json {
     "offset": Json(ms(self.offset)),
     "origin_ns": Json(zero.to_string()),
     "edges": Json(self.candidates),
+    "cover": {
+      "a": json_indices(self.certificate.cover_a),
+      "b": json_indices(self.certificate.cover_b),
+    },
+    "unmatched": {
+      "outside": json_indices(self.certificate.outside),
+      "contended": json_indices(self.certificate.contended),
+    },
     "tight_ms": Json(ms(self.tight_ns)),
     "tight_ns": Json(self.tight_ns.to_string()),
     "left": stamps_json(self.left, zero, 0L),

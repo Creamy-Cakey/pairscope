@@ -20,6 +20,13 @@ pub suberror AuditError {
 }
 
 // Types and methods
+pub struct Certificate {
+  cover_a : Array[Int32]
+  cover_b : Array[Int32]
+  outside : Array[Int32]
+  contended : Array[Int32]
+}
+
 #derive(Eq, @debug.Debug)
 pub struct Pair {
   a : Int32
@@ -34,6 +41,7 @@ pub struct Report {
   tolerance : Int64
   candidates : Int32
   tight_ns : Int64
+  certificate : Certificate
   nearest : Array[Pair]
   greedy : Array[Pair]
   optimal : Array[Pair]
