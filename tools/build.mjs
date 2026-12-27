@@ -6,10 +6,20 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 execFileSync('moon', ['build','--target','js','--release'], {stdio:'inherit'});
 const source = readFileSync('_build/js/release/build/bridge/bridge.js','utf8');
-if (!source.includes('exports.analyze')) throw Error('The compiler did not expose the analyze entry point.');
+for (const name of ['analyze', 'analyze_auto']) {
+  if (!source.includes('exports.'+name+' =')) throw Error('Missing bridge export: '+name);
+}
 mkdirSync('web',{recursive:true});
 const pre = '// Generated from PairScope MoonBit sources. MIT. Includes MoonBit core runtime.\n' +
-  '(() => {\n"use strict";\nconst exports = {};\n';
-const post = '\nglobalThis.pairScopeAnalyze = exports.analyze;\n})();\n';
+  '(() => {\nfunction install() {\n"use strict";\nconst exports = {};\n';
+// Serialize only this self-contained compiler wrapper into the offline worker.
+// A file:// page cannot rely on importScripts or a second same-origin file.
+const post = [
+  '', 'globalThis.pairScopeAnalyze = exports.analyze;',
+  'globalThis.pairScopeAnalyzeAuto = exports.analyze_auto;',
+  '}', 'install();',
+  'if (typeof window !== "undefined") window.pairScopeInstall = install;',
+  '})();', '',
+].join('\n');
 writeFileSync('web/engine.js', pre+source+post, 'utf8');
 

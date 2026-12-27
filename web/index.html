@@ -46,7 +46,7 @@
    <button id="export" aria-expanded="false" aria-controls="exports" class="btn primary" disabled><svg class="ico"><use href="#i-export"/></svg>导出结果<svg class="ico small"><use href="#i-chevron"/></svg></button>
    <div hidden id="exports">
     <button id="csv">当前策略明细 <b>CSV</b></button>
-    <button id="json">完整审计结果 <b>JSON</b></button>
+    <button id="json"><span id="json-label">完整审计结果</span> <b>JSON</b></button>
    </div>
   </div>
  </nav>
@@ -60,6 +60,7 @@
      <option value="reuse">示例 01　重复配对</option>
      <option value="offset">示例 02　固定时差</option>
      <option value="gap">示例 03　丢帧与抖动</option>
+     <option value="dense">示例 04　高频采样</option>
      <option value="input" id="custom" hidden>我的数据</option>
     </select>
     <svg class="ico small"><use href="#i-chevron"/></svg>
@@ -68,6 +69,7 @@
   </div>
  </section>
  <div id="error" hidden role="alert"></div>
+ <div id="busy" hidden role="status">正在本机分析，暂时显示上一次的结果…</div>
  <noscript>请启用 JavaScript 运行本地计算。</noscript>
  <div id="report" hidden>
  <section id="strategies" aria-label="切换策略查看配对" class="strategies">
@@ -76,7 +78,29 @@
    <button data-policy="optimal" aria-pressed="false"></button>
  </section>
  <div class="workspace">
-  <section class="panel visual">
+  <section class="panel" id="summary" hidden aria-labelledby="summary-title">
+   <div class="head">
+    <h2 id="summary-title"><svg class="ico"><use href="#i-wave"/></svg>保序配对容量</h2>
+    <span class="tag">密集数据摘要</span>
+   </div>
+   <div class="capacity">
+    <div class="capacity-title"><strong id="max-pairs"></strong> <span>对</span></div>
+    <p id="capacity-note"></p>
+    <div id="retention"></div>
+    <div class="windows">
+     <div><h3>当前容差</h3><strong id="now-window"></strong><p id="now-edges"></p></div>
+     <div><h3>保持配对数的最小容差</h3><strong id="min-window"></strong><p id="min-edges"></p></div>
+    </div>
+    <p id="below"></p>
+    <aside id="route" aria-live="polite">
+     <svg class="ico"><use href="#i-dot"/></svg>
+     <div><strong id="route-title"></strong><p id="route-note"></p>
+      <button id="restore" hidden>应用最小容差，查看配对明细 <svg class="ico small"><use href="#i-right"/></svg></button>
+     </div>
+    </aside>
+   </div>
+  </section>
+  <section id="timeline" class="panel visual">
    <div class="head">
     <h2><svg class="ico"><use href="#i-wave"/></svg>配对时间线</h2>
     <div class="key"><span>配对</span><span>复用</span><span>未配对</span></div>
@@ -124,15 +148,21 @@
    </div>
   </section>
  </div>
- <section class="panel details">
+ <section id="details" class="panel details">
   <div class="head">
    <h2><svg class="ico"><use href="#i-table"/></svg>配对明细</h2>
+   <form id="locate" hidden>
+    <label for="line">A 轨源文件行号</label>
+    <input id="line" type="number" min="1" step="1" required aria-describedby="line-note">
+    <button class="quiet" type="submit">定位</button>
+   </form>
    <div id="filters" class="segmented">
     <button aria-pressed="true" data-filter="all">全部 A 帧</button>
     <button aria-pressed="false" data-filter="issues">异常</button>
     <button aria-pressed="false" data-filter="right">未配对 B 帧</button>
    </div>
   </div>
+  <p id="line-note" hidden role="status"></p>
   <div class="tablebox"><table><thead><tr><th>A 行号</th><th>原始时间戳 A · ns</th><th>B 行号</th><th>原始时间戳 B · ns</th><th>Δt · ms</th><th>状态</th></tr></thead><tbody id="rows"></tbody></table></div>
   <div class="tablebar"><span id="row-note"></span><div id="table-pages" class="pager">
    <button aria-label="上一页明细" class="prev"><svg class="ico"><use href="#i-left"/></svg></button><span></span><button aria-label="下一页明细" class="next"><svg class="ico"><use href="#i-right"/></svg></button>
@@ -153,7 +183,7 @@
    <label for="unit">两路输入单位</label><div class="select"><select id="unit"><option value="s">秒 · s</option><option value="ms" selected>毫秒 · ms</option><option value="us">微秒 · μs</option><option value="ns">纳秒 · ns</option></select><svg class="ico small"><use href="#i-chevron"/></svg></div>
   </div>
   <div class="row"><label for="start-tol">初始容差 ±</label><label class="number"><input id="start-tol" type="number" min="0" step="any" value="4" aria-label="初始容差毫秒"><span>ms</span></label></div>
-  <p>新数据的 B 轨偏移从 0 开始。所有计算均在浏览器本地完成。</p>
+  <p>新数据的 B 轨偏移从 0 开始。超过 50 万个候选组合时自动显示数量摘要。</p>
   <div id="import-error" hidden role="alert"></div>
  </div>
  <div class="dialog-foot"><button class="btn close">取消</button><button id="apply" class="btn primary">分析配对</button></div>
@@ -170,6 +200,8 @@
  </dl>
  <h3>时间和单位</h3><p>横轴是相对时间，B 轨已叠加偏移。容差边界也计入候选。Δt 为正，表示校正后的 B 帧更晚。图中 A1、B1 从首条有效记录开始编号，悬停可查源文件行号。</p>
  <h3>最小容差</h3><p>曲线下方给出保持当前保序最优配对数所需的最小容差。点选后会切换到保序最优，并以这个精确值重新配对。配对数量不变，具体对应的帧可能改变。</p>
+ <h3>高频采样与摘要</h3><p>试选示例 04。两路每隔 100 μs 采样，B 轨晚 1 至 12 μs。容差放宽到 3 ms 后，一个 A 帧身边会出现许多候选 B 帧。超过 50 万个候选组合时只计算最大配对数、最小容差和曲线。应用最小容差可保留示例中的 10,000 对并恢复明细。在明细中输入 A 轨源文件行号，时间线和表格会一起跳转。</p>
+ <p>若最小容差下仍超过上限，可按采集会话分段检查。分段可能排除跨段配对。摘要 JSON 不含原始时间戳、逐行配对或误差最优性结论。</p>
  <h3>导出与隐私</h3><p>导出 CSV 可复核每条配对和未匹配帧，JSON 保留全部策略结果。纳秒时间戳在表格软件中应以文本格式导入，避免长整数被自动舍入。刷新页面会清除本次输入。</p>
  </div>
 </dialog>

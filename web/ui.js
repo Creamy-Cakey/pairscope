@@ -4,6 +4,12 @@
 const $ = id => document.getElementById(id);
 const methods = {nearest:"独立最近邻",greedy:"误差贪心",optimal:"保序最优"};
 const samples = {
+  get dense() {
+    // 10 kHz with a deterministic 1–12 µs phase lag. Narrowing to 12 µs
+    // makes only diagonal edges feasible, without losing a single sample.
+    const stamps = f => Array.from({length:10000},(_,i)=>f(i)).join("\n");
+    return {left:stamps(i=>i*100),right:stamps(i=>i*100+1+i%12),unit:"us",tol:"3"};
+  },
   reuse:{left:"0\n4",right:"3\n7",unit:"ms",tol:"4"},
   offset:{left:"timestamp\n0\n10\n20\n30\n40\n50\n60\n70",right:"timestamp\n3\n13\n23\n33\n43\n53\n63\n73",unit:"ms",tol:"2"},
   gap:{left:"0\n33.333\n66.667\n100\n133.333\n166.667\n200\n233.333\n266.667\n300\n333.333\n366.667\n400\n433.333\n466.667\n500",
@@ -22,26 +28,105 @@ const msStr = v => plain(Math.round(v*1e6)/1e6);
 function issue(id,message) {
   const el=$(id); el.hidden=!message; el.textContent=message || "";
 }
-function analyze(input,tolerance,offset) {
-  if (typeof window.pairScopeAnalyze!=="function") throw Error("未找到 MoonBit 计算引擎。请将构建生成的 engine.js 放在页面同一目录。");
+const group = n => n.toLocaleString("en-US");
+const isSummary = () => report?.mode==="summary";
+const pairCount = () => isSummary() ? report.count : report.optimal.count;
+let active=null, located=-1, rangeBase=4;
+function invalidate() {
+  popup(false);
+  $("export").disabled=$("tight").disabled=$("restore").disabled=true;
+}
+function stopAnalysis() {
+  if(active) active.cancel();
+  $("busy").hidden=true;
+  $("report").setAttribute("aria-busy","false");
+}
+// One disposable worker per large request. The same offline engine is used
+// without network reads. Superseded work is terminated, never queued.
+function runWorker(args) {
+  const source="("+window.pairScopeInstall.toString()+")();\n"+
+    "self.onmessage = e => self.postMessage(self.pairScopeAnalyzeAuto(...e.data));";
+  const url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
+  let worker;
+  try {worker=new Worker(url)} finally {URL.revokeObjectURL(url)}
+  $("busy").hidden=false;
+  $("report").setAttribute("aria-busy","true");
+  return new Promise((resolve,reject)=>{
+    function finish(raw,error) {
+      worker.terminate();
+      if(active?.worker!==worker)return;
+      active=null;
+      $("busy").hidden=true;
+      $("report").setAttribute("aria-busy","false");
+      if(error)reject(error);else resolve(raw);
+    }
+    active={worker,cancel:()=>finish(null)};
+    worker.onmessage=e=>finish(e.data);
+    worker.onerror=e=>{e.preventDefault();finish(null,Error("后台计算未完成，请重试或分段导入。"))};
+    try {worker.postMessage(args)} catch(e){finish(null,e)}
+  });
+}
+async function analyze(input,tolerance,offset) {
+  stopAnalysis();
+  invalidate();
+  if (typeof window.pairScopeAnalyzeAuto!=="function") throw Error("请将新版 MoonBit 引擎 engine.js 放在页面同一目录。");
   if (!tolerance.trim() || !offset.trim()) throw Error("请填写匹配容差和 B 轨偏移。");
-  const result=JSON.parse(window.pairScopeAnalyze(input.left,input.right,input.unit,tolerance,offset));
+  const args=[input.left,input.right,input.unit,tolerance,offset];
+  let pending;
+  if (input.left.length + input.right.length > 1800 && window.Worker) {
+    // Some local viewers block creation of blob: workers.
+    try {pending=runWorker(args)} catch { /* use the synchronous engine */ }
+  }
+  const raw=pending ? await pending : window.pairScopeAnalyzeAuto(...args);
+  if(raw===null)return null;
+  const result=JSON.parse(raw);
   if (result.error) throw Error(result.error);
   return result;
 }
+function showSummary() {
+  const r=report;
+  const recover=r.tight_edges<=r.limit;
+  rows=[];byA=[];uses=[];outside.clear();data=null;
+  for(const el of ["diagram","rows","finding"])$(el).replaceChildren();
+  $("max-pairs").textContent=group(r.count);
+  $("capacity-note").textContent="每帧最多使用一次，保持两路原有顺序。";
+  $("retention").innerHTML=[["A",r.left_count],["B",r.right_count]].map(([track,n])=>
+    '<div class="track"><b>'+track+'</b><div><i style="width:'+100*r.count/n+'%"></i></div>'+
+    '<span>'+group(r.count)+' / '+group(n)+' 帧</span></div>').join("");
+  $("now-window").textContent=msStr(r.tolerance)+" ms";
+  $("min-window").textContent=msStr(r.tight_ms)+" ms";
+  $("now-edges").textContent=group(r.edges)+" 个候选组合";
+  $("min-edges").textContent=group(r.tight_edges)+" 个候选组合";
+  $("below").textContent=r.below_count===null?"仅使用校正后时间完全相同的记录也能达到最大配对数。":
+    "比最小容差再少 1 ns，最多只能配 "+group(r.below_count)+" 对，减少 "+group(r.count-r.below_count)+" 对。";
+  $("route-title").textContent=recover?"收紧容差即可恢复逐行明细":"保持当前配对数时，仅能生成摘要";
+  $("route-note").textContent="当前超过 "+group(r.limit)+" 个候选组合，未计算逐行配对和误差。"+
+    (recover?"应用最小容差后配对数量不变，具体帧可能改变。":
+    "最小容差下仍超限。可导出摘要 JSON，或按独立采集会话分段分析。");
+  $("restore").hidden=!recover;
+  $("restore").disabled=!recover;
+  updateTight();drawCurve();
+}
 function ready(res) {
+  if(report!==res)clearLocation();
   report=res; issue("error",""); $("report").hidden=false; $("export").disabled=false;
+  const summary=isSummary();
+  $("summary").hidden=!summary;
+  for(const id of ["timeline","strategies","details","csv"])$(id).hidden=summary;
+  $("json-label").textContent=summary?"配对容量摘要":"完整审计结果";
   const left=report.left,right=report.right;
+  $("locate").hidden=summary||left.length<=tableSize;
   const duplicates=a=>a.reduce((n,s,i)=>n+Number(i>0&&a[i-1].ns===s.ns),0);
-  const duplicate=duplicates(left)+duplicates(right);
-  $("source").textContent=(sample==="input"?"本地导入":"模拟数据")+"　A 轨 "+left.length+" 帧　B 轨 "+right.length+" 帧　"+report.edges+" 个候选对"+(duplicate?"　"+duplicate+" 个重复时间戳":"");
+  const duplicate=summary?0:duplicates(left)+duplicates(right);
+  $("source").textContent=(sample==="input"?"本地导入":"模拟数据")+"　A 轨 "+group(report.left_count??left.length)+" 帧　B 轨 "+group(report.right_count??right.length)+" 帧　"+group(report.edges)+" 个候选对"+(duplicate?"　"+duplicate+" 个重复时间戳":"");
   setRange();
-  updatePolicy();
+  if(summary)showSummary();else updatePolicy();
   if (sample==="offset") $("nudge-note").textContent=report.offset===-3?"偏移已抵消示例中的 3 ms 延迟。":"B 轨晚了 3 ms。把偏移设为 −3 试试。";
+  else if(sample==="dense")$("nudge-note").textContent="示例每 100 μs 采样一次，B 轨晚 1 至 12 μs。";
   else $("nudge-note").textContent="正值让 B 轨向右移，负值向左移。";
 }
 function setRange() {
-  const base=Number(source.tol);
+  const base=rangeBase;
   const max=Math.min(bound,Math.max(base===0?1:base*2,report.tolerance));
   nudge=Math.max(.000001,Math.min(1000,10**Math.floor(Math.log10(max/4))));
   $("less").title="−"+plain(nudge)+" ms"; $("more").title="+"+plain(nudge)+" ms";
@@ -49,39 +134,50 @@ function setRange() {
   $("range").style.setProperty("--percent",(report.tolerance*100/max)+"%");
   $("range-max").textContent=fmt(max)+" ms";
 }
-function load(key,override) {
+async function load(key,override) {
   clearTimeout(timer);timer=null;
   const input=override || samples[key];
   try {
-    const res=analyze(input,input.tol,"0");
-    source=input;sample=key;policy="nearest";filter="all";page=rowPage=0;
+    const res=await analyze(input,input.tol,"0");
+    if(!res)return false;
+    source=input;sample=key;policy="nearest";filter="all";page=rowPage=0;rangeBase=res.tolerance;
     if (override) {samples.input=override;$("custom").hidden=false}
     $("example").value=key;
     $("tol").value=input.tol;$("offset").value="0";
     ready(res);return true;
   } catch(e) {
     $("example").value=sample;
+    if(report && !$("error").textContent)ready(report);
     issue(override ? "import-error" : "error",e.message);
     if(!report)$("source").textContent="请检查输入数据或计算引擎。";
     return false;
   }
 }
-function recompute() {
+async function recompute(applyTight=false) {
   clearTimeout(timer);timer=null;
   if(!source)return;
-  try {ready(analyze(source,$("tol").value,$("offset").value))}
+  $("example").value=sample;
+  try {
+    const res=await analyze(source,$("tol").value,$("offset").value);
+    if(!res)return;
+    if(applyTight){
+      policy="optimal";filter="all";rowPage=page=0;
+      if(res.tolerance>0 && res.tolerance<rangeBase/20)rangeBase=res.tolerance;
+    }
+    ready(res);
+  }
   catch(e) {
     issue("error",e.message+"　下方保留上一次有效结果。");
     $("export").disabled=$("tight").disabled=true;
   }
 }
 function schedule() {
-  clearTimeout(timer);$("export").disabled=$("tight").disabled=true;
+  clearTimeout(timer);stopAnalysis();invalidate();
   timer=setTimeout(recompute,report&&report.edges>60000?120:45);
 }
 function switchPolicy(id) {
-  if (!(id in methods)) return;
-  policy=id;rowPage=0;updatePolicy();
+  if (isSummary() || !(id in methods)) return;
+  policy=id;rowPage=located<0?0:Math.floor(located/tableSize);updatePolicy();
 }
 function updatePolicy() {
   data=report[policy];
@@ -103,16 +199,16 @@ function updatePolicy() {
   updateTight();draw();describe();showRows(true);
 }
 function updateTight() {
-  const btn=$("tight"), count=report.optimal.count;
+  const btn=$("tight"), count=pairCount();
   btn.hidden=!Number.isFinite(report.tight_ms);
   if(btn.hidden)return;
   const value=msStr(report.tight_ms)+" ms";
   const tight=report.tight_ms===report.tolerance;
-  const applied=tight&&policy==="optimal";
+  const applied=tight&&(isSummary()||policy==="optimal");
   const label=!count?"暂无配对，请调整偏移或放宽容差。":
     tight?"可配 "+count+" 对，已是最小容差 "+value:
     "仍可配 "+count+" 对，容差最小可设为 "+value;
-  const action="切换至保序最优，并应用 "+value+"。具体配对可能改变。";
+  const action=isSummary()&&report.tight_edges>report.limit?"应用 "+value+"，仍显示摘要。":"切换至保序最优，并应用 "+value+"。具体配对可能改变。";
   btn.disabled=!count||applied||$("export").disabled;
   btn.classList.toggle("idle",!count);
   btn.title=btn.disabled?"":action;
@@ -162,7 +258,7 @@ function lowerBound(list,twiceNs) {
 }
 function range(a,b) {return Array.from({length:Math.max(0,b-a)},(_,i)=>i+a)}
 function segment(width) {
-  const L=report.left,R=report.right,first=page*pageSize;
+  const L=report.left,R=report.right,first=located>=0?located:page*pageSize;
   const count=Math.max(2,Math.min(12,Math.floor((width-40)/67)));
   pageSize=count;pageMax=Math.ceil(L.length/count);
   page=clamp(Math.floor(first/count),0,pageMax-1);pager("pages",pageMax,page);
@@ -196,6 +292,7 @@ function layout(ids,points,start,end) {
   return {pos:new Map(ids.map((id,k)=>[id,xs[k]])),cluster};
 }
 function draw() {
+  if(isSummary()){drawCurve();return}
   if(!report||!$("diagram").clientWidth)return;
   $("hint").hidden=true;
   const host=$("diagram"),w=host.clientWidth,h=host.clientHeight;
@@ -268,6 +365,7 @@ function draw() {
     const tip=label+" · 文件第 "+point.line+" 行\n原始值 "+point.ns+" ns\n"+(local?"本段":"")+"相对时间 "+exact(value)+" ms"+(used?(isA?"":" · 使用 "+used+" 次"):" · 未配对");
     let s=focus(isA?id:-1,isA?-1:id,tip);
     if(Math.abs(px-orig)>1)s+=line(orig,y+(isA?11:-11),px,y,"#698083",'stroke-dasharray="2 2"')+circle(orig,y+(isA?11:-11),2,"#698083");
+    if(isA && id===located)s+=circle(px,y,15,"#c7ece6",'stroke="#006d5e" stroke-dasharray="3 3"');
     s+=circle(px,y,12,"transparent");
     if(hot)s+=circle(px,y,12,"#ffe5d6");
     s+=circle(px,y,7,"#fff",'stroke="'+color+'" stroke-width="2.2" class="pick"');
@@ -310,7 +408,7 @@ function drawCurve() {
   host.innerHTML=s+"</svg>";
   readCurve();
 }
-function readCurve(el){$("curve-readout").textContent=(el&&+el.dataset.time!==report.tolerance?"预览 ":"")+(el?fmt(+el.dataset.time):fmt(report.tolerance))+" ms · "+(el?el.dataset.count:report.optimal.count)+" 对"}
+function readCurve(el){$("curve-readout").textContent=(el&&+el.dataset.time!==report.tolerance?"预览 ":"")+(el?el.dataset.time:msStr(report.tolerance))+" ms · "+(el?el.dataset.count:pairCount())+" 对"}
 function showRows(refresh=false) {
   if(refresh){
     rows=[];
@@ -326,7 +424,8 @@ function showRows(refresh=false) {
     const reason=policy==="optimal" && a && !b && report.unmatched
       ? (outside.has(i)?"窗口内无候选":"候选被占用") : "未配对";
     const status=unpaired?reason:reused?"复用 ×"+uses[j]:"已配对";
-    return '<tr>'+[a?.line??"—",a?.ns??"—",b?.line??"—",b?.ns??"—",v==null?"—":exact(v)].map(t=>"<td>"+t+"</td>").join("")+'<td><span class="tag '+(unpaired?"idle":reused?"warn":"")+'">'+status+"</span></td></tr>";
+    const start=i>=0 && i===located?'<tr class="located" aria-current="true">':'<tr>';
+    return start+[a?.line??"—",a?.ns??"—",b?.line??"—",b?.ns??"—",v==null?"—":exact(v)].map(t=>"<td>"+t+"</td>").join("")+'<td><span class="tag '+(unpaired?"idle":reused?"warn":"")+'">'+status+"</span></td></tr>";
   }).join("")||'<tr><td colspan="6">当前策略没有此类记录。</td></tr>';
 }
 function download(filename,content,type) {
@@ -351,22 +450,40 @@ function popup(visible) {
   $("export").setAttribute("aria-expanded",String(visible));
 }
 $("export").onclick=()=>popup($("exports").hidden);
-$("json").onclick=()=>{popup(false);if(!$("export").disabled)download("pairscope.json",JSON.stringify(report,null,2),"application/json")};
-$("csv").onclick=()=>{popup(false);if(!$("export").disabled)exportCsv()};
+$("json").onclick=()=>{popup(false);if(!$("export").disabled)download(isSummary()?"pairscope-summary.json":"pairscope.json",JSON.stringify(report,null,2),"application/json")};
+$("csv").onclick=()=>{popup(false);if(!$("export").disabled&&!isSummary())exportCsv()};
 document.addEventListener("click",e=>{if(!e.target.closest(".pop"))popup(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){popup(false);$("hint").hidden=true}});
 $("help").onclick=()=>$("manual").showModal();
 document.querySelectorAll(".close").forEach(btn=>btn.onclick=()=>btn.closest("dialog").close());
-let latestRead={left:0,right:0};
+const latestRead={left:0,right:0}, loading=new Set(), previews=new Map();
 function pending(key,reading) {
-  $(key).readOnly=reading;
-  $("apply").disabled=$("left").readOnly||$("right").readOnly;
+  if(reading)loading.add(key);else loading.delete(key);
+  $(key).readOnly=reading || previews.has(key);
+  $("apply").disabled=loading.size>0;
+}
+// Avoid laying out tens of thousands of editable lines in the dialog. Keep
+// the full text separate from the read-only preview, including column data.
+function setDraft(key,text,name="") {
+  const field=$(key),label=$(key+"-name");
+  const preview=text.length>16384 || text.split("\n",1001).length>1000;
+  if(preview)previews.set(key,text);else previews.delete(key);
+  field.readOnly=preview;
+  field.value=preview?text.slice(0,1000).split("\n",8).join("\n"):text;
+  label.textContent=name;
+  if(preview){
+    label.append(" 仅预览开头，计算使用全文。");
+    const clear=document.createElement("button");
+    clear.className="quiet";clear.textContent="清空重填";
+    clear.onclick=()=>{setDraft(key,"");field.focus()};
+    label.append(clear);
+  }
 }
 $("import").onclick=()=>{
   issue("import-error","");
   const input=source||samples.reuse;
   for(const key of ["left","right"]){
-    $(key).value=input[key];$(key+"-name").textContent="";latestRead[key]++;pending(key,false);
+    latestRead[key]++;setDraft(key,input[key]);pending(key,false);
   }
   $("unit").value=input.unit;
   $("start-tol").value=report?msStr(report.tolerance):input.tol;
@@ -376,32 +493,79 @@ document.querySelectorAll("[data-file]").forEach(btn=>{
   const key=btn.dataset.file,field=$(key+"-file");
   btn.onclick=()=>{field.value="";field.click()};
   $(key).oninput=()=>{latestRead[key]++;$(key+"-name").textContent=""};
+  $(key).onpaste=e=>{
+    if(loading.has(key)||!e.clipboardData)return;
+    const text=e.clipboardData.getData("text/plain");
+    if(!text)return;
+    const input=$(key);
+    if(!previews.has(key) && text.length<2000)return;
+    e.preventDefault();
+    const next=previews.has(key)?text:
+      input.value.slice(0,input.selectionStart)+text+input.value.slice(input.selectionEnd);
+    setDraft(key,next.replace(/\r\n?/g,"\n"));
+  };
   field.onchange=async()=>{
     const f=field.files[0]; if(!f)return;
     const seq=++latestRead[key];
-    pending(key,true);$(key).value="";$(key+"-name").textContent="读取中…";
+    setDraft(key,"");pending(key,true);$(key+"-name").textContent="读取中…";
     try {
       if(f.size>16*1024*1024)throw Error("文件超过 16 MB，请先只保留时间戳列。");
-      const s=await f.text();
+      const s=new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer());
       if(seq!==latestRead[key])return;
       if(s.includes("\0"))throw Error("请使用 UTF-8 文本文件。");
-      $(key).value=s;$(key+"-name").textContent=f.name;
+      setDraft(key,s.replace(/\r\n?/g,"\n"),f.name);
       issue("import-error","");
     }catch(e){
       if(seq===latestRead[key]){$(key+"-name").textContent="";issue("import-error","读取失败。"+e.message)}
     }finally{if(seq===latestRead[key])pending(key,false)}
   };
 });
-$("apply").onclick=()=>{
-  const input={left:$("left").value,right:$("right").value,unit:$("unit").value,tol:$("start-tol").value};
-  if(load("input",input)){issue("import-error","");$("importer").close()}
+$("apply").onclick=async()=>{
+  const draft=key=>previews.get(key)??$(key).value;
+  const input={left:draft("left"),right:draft("right"),unit:$("unit").value,tol:$("start-tol").value};
+  const dialog=$("importer"),body=dialog.querySelector(".dialog-body");
+  body.inert=true;$("apply").disabled=true;$("apply").textContent="正在分析…";
+  issue("import-error","");
+  try {
+    if(await load("input",input))dialog.close();
+  } finally {
+    body.inert=false;$("apply").disabled=false;$("apply").textContent="分析配对";
+  }
 };
+$("importer").addEventListener("close",()=>{
+  if($("importer").querySelector(".dialog-body").inert){
+    stopAnalysis();
+    if(report && !$("error").textContent)ready(report);
+  }
+});
 $("example").onchange=e=>load(e.target.value);
 $("strategies").onclick=e=>{const btn=e.target.closest("[data-policy]");if(btn)switchPolicy(btn.dataset.policy)};
 $("finding").onclick=e=>{const btn=e.target.closest("[data-show]");if(btn)switchPolicy(btn.dataset.show)};
-$("filters").onclick=e=>{const btn=e.target.closest("[data-filter]");if(btn){filter=btn.dataset.filter;rowPage=0;showRows(true)}};
-$("pages").onclick=e=>{const btn=e.target.closest("button");if(btn){page+=btn.classList.contains("next")?1:-1;draw()}};
-$("table-pages").onclick=e=>{const btn=e.target.closest("button");if(btn){rowPage+=btn.classList.contains("next")?1:-1;showRows()}};
+function clearLocation() {
+  located=-1;$("line").value="";issue("line-note","");
+}
+$("locate").onsubmit=e=>{
+  e.preventDefault();
+  if(isSummary())return;
+  const line=$("line").valueAsNumber;
+  const list=report.left;
+  let lo=0,hi=list.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>1;
+    if(list[mid].line<line)lo=mid+1;else hi=mid;
+  }
+  const found=list[lo]?.line===line;
+  $("line-note").classList.toggle("invalid",!found);
+  located=found?lo:-1;
+  if(found){
+    filter="all";rowPage=Math.floor(lo/tableSize);page=Math.floor(lo/pageSize);
+    issue("line-note","已定位到 A"+(lo+1)+"，时间线与明细均已标记。");
+  }else issue("line-note","第 "+line+" 行没有时间戳。请跳过表头、注释和空行，末条记录在第 "+list.at(-1).line+" 行。");
+  showRows(true);draw();
+};
+$("filters").onclick=e=>{const btn=e.target.closest("[data-filter]");if(btn){clearLocation();filter=btn.dataset.filter;rowPage=0;showRows(true);draw()}};
+$("pages").onclick=e=>{const btn=e.target.closest("button");if(btn){clearLocation();page+=btn.classList.contains("next")?1:-1;draw();showRows()}};
+$("table-pages").onclick=e=>{const btn=e.target.closest("button");if(btn){clearLocation();rowPage+=btn.classList.contains("next")?1:-1;showRows();draw()}};
 $("range").oninput=e=>{
   const x=e.target, value=+x.value;
   const resolution=Math.max(.000001,10**(Math.floor(Math.log10(+x.max))-2));
@@ -414,14 +578,10 @@ $("tol").oninput=$("offset").oninput=schedule;
 $("range").onchange=$("tol").onchange=$("offset").onchange=()=>{if(timer)recompute()};
 function adjust(dir){$("offset").value=msStr(clamp((+$("offset").value||0)+dir*nudge,-bound,bound));recompute()}
 $("less").onclick=()=>adjust(-1);$("more").onclick=()=>adjust(1);
-$("reset").onclick=()=>{$("offset").value="0";$("tol").value=source.tol;recompute()};
-$("tight").onclick=()=>{
-  const value=msStr(report.tight_ms);
-  try {
-    const next=analyze(source,value,$("offset").value);
-    policy="optimal";filter="all";rowPage=0;
-    $("tol").value=value;ready(next);
-  } catch(e) {issue("error",e.message)}
+$("reset").onclick=()=>{$("offset").value="0";$("tol").value=source.tol;rangeBase=Number(source.tol);recompute()};
+$("tight").onclick=$("restore").onclick=()=>{
+  $("tol").value=msStr(report.tight_ms);
+  recompute(true);
 };
 function activatePoint(e) {
   const el=e.target.closest("[data-time]");
@@ -459,7 +619,10 @@ $("diagram").addEventListener("focusin",highlight);
 $("diagram").onpointerleave=unhighlight;
 $("diagram").addEventListener("focusout",unhighlight);
 document.addEventListener("pointerdown",e=>{if(!e.target.closest("#diagram"))unhighlight()});
-if(window.ResizeObserver)new ResizeObserver(()=>draw()).observe($("diagram"));
+if(window.ResizeObserver){
+  const observer=new ResizeObserver(()=>draw());
+  observer.observe($("diagram"));observer.observe($("spark"));
+}
 else window.addEventListener("resize",draw);
 load("reuse");
 })();

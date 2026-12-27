@@ -61,8 +61,25 @@ async function main() {
       reference[index], '与独立参考结果不符，窗口与偏移量（ms）为 ' + cases[index].join(' / '));
     deepStrictEqual([n.reused, g.reused, o.reused], [n.count - n.distinct, 0, 0]);
   }
+  // Deliberate stress window, not a physically meaningful camera tolerance.
+  // Equal lengths and complete ordered matching force i -> i. Independently
+  // derive the threshold from decimal microseconds in the source table.
+  const us = value => BigInt(value.replace('.', ''));
+  const peak = columns.reduce((max, row) => {
+    const delta = us(row[0]) - us(row[2]);
+    const d = delta < 0n ? -delta : delta;
+    return d > max ? d : max;
+  }, 0n);
+  const auto = ms => JSON.parse(globalThis.pairScopeAnalyzeAuto(left, right, 's', ms, '0'));
+  const dense = auto('30000');
+  deepStrictEqual([dense.mode, dense.edges, dense.count, dense.tight_ns, dense.tight_edges, dense.below_count],
+    ['summary', 792 * 792, 792, (peak * 1000n).toString(), 803, 791]);
+  const restored = auto(dense.tight_ms.toFixed(6));
+  const below = auto(((Number(dense.tight_ns) - 1) / 1e6).toFixed(6));
+  deepStrictEqual([restored.edges, restored.optimal.count, below.edges, below.optimal.count],
+    [dense.tight_edges, dense.count, 802, dense.below_count]);
   if (flag === '--json') {
-    console.log(JSON.stringify({ source, sha256, rows: lines.length, caveat, summary }, null, 2));
+    console.log(JSON.stringify({ source, sha256, rows: lines.length, caveat, summary, stress: dense }, null, 2));
     return;
   }
   const table = summary.map(({ tolerance_ms: t, right_shift_ms: s, edges, nearest: n, greedy: g, optimal: o }) =>
@@ -72,6 +89,8 @@ async function main() {
     '', '[' + lines.length + ' 行 RGB-D 时间戳](' + source + ')', '', caveat, '',
     '| 容差 ms | 右偏移 ms | 候选 | 近邻命中 | 不同右帧 | 重用次数 | 贪心 | 最优 | 多配对数 |',
     '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |', ...table,
+    '', '额外压力测试人为放宽至 30 秒，得到 '+dense.edges+' 个候选。收紧至 '+dense.tight_ms+
+      ' ms 后剩 '+restored.edges+' 个候选，仍保留 '+restored.optimal.count+' 对。再少 1 ns 时剩 '+below.optimal.count+' 对。',
   ].join('\n'));
 }
 

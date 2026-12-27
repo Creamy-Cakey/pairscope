@@ -4,6 +4,8 @@ package "Creamy-Cakey/pairscope/bridge"
 // Values
 pub fn analyze(String, String, String, String, String) -> String
 
+pub fn analyze_auto(String, String, String, String, String) -> String
+
 // Errors
 
 // Types and methods

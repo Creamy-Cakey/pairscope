@@ -13,6 +13,10 @@ fn main {
     }
     println("Smallest window preserving both pairs")
     println(report.tight_ns)
+    let stats = streams.summary(4000000L, 0L)
+    println("Candidate counts at current and minimum tolerance")
+    println(stats.candidates)
+    println(stats.tight_edges)
   } catch {
     @align.Invalid(reason) => println(reason)
   }

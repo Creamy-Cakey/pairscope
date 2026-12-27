@@ -46,15 +46,20 @@ fn metrics(pairs : Array[Pair], width : Int32) -> Json {
 }
 
 ///|
+fn curve_json(points : Array[(Int64, Int32)]) -> Json {
+  let curve : Array[Json] = []
+  for t in points {
+    curve.push([Json(ms(t.0)), Json(t.1)])
+  }
+  Json::array(curve)
+}
+
+///|
 /// Exact absolute timestamps and L1 totals use decimal strings in JSON.
 /// Compute relative offsets as integers before converting to display units.
 pub fn Report::json(self : Report) -> Json {
   let zero = self.left[0].ns.min(self.right[0].ns + self.offset)
   let w = self.right.length()
-  let curve : Array[Json] = []
-  for t in self.curve {
-    curve.push([Json(ms(t.0)), Json(t.1)])
-  }
   {
     "version": "1.0",
     "tolerance": Json(ms(self.tolerance)),
@@ -76,7 +81,7 @@ pub fn Report::json(self : Report) -> Json {
     "nearest": metrics(self.nearest, w),
     "greedy": metrics(self.greedy, w),
     "optimal": metrics(self.optimal, w),
-    "curve": Json::array(curve),
+    "curve": curve_json(self.curve),
   }
 }
 

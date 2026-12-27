@@ -12,15 +12,20 @@ const help = `PairScope · 双流时间戳配对审计
   --unit ns|us|ms|s          两路时间戳单位，默认 ms
   --tolerance MS             包含边界的非负容差，默认 4 毫秒
   --offset MS                加到 B 轨的固定偏移，默认 0 毫秒，可为负
-  --format summary|json|csv  默认 summary，JSON 为完整报告，CSV 含三种策略
+  --format summary|json|csv  默认 summary 文本，JSON 机器可读，CSV 含三种策略
+  --auto-summary             超过 500,000 个候选时自动改算最大配对数和最小容差
   --fail-on-reuse            若最近邻复用了 B 轨记录，仍输出报告并返回 1
   -h, --help                 显示帮助
 
 输入为 UTF-8 文本，时间戳按非降序放在首列。每个文件最多 16 MiB、
 50,000 条记录。CSV 输出原始纳秒时间戳和带符号的 B + 偏移 − A 毫秒差。
+默认超过候选上限时返回 2。启用 --auto-summary 后，仅在超限时切换到摘要模式。
+摘要不含逐行明细，JSON 标记为 mode="summary"。此时 CSV 或 --fail-on-reuse
+仍返回 2，避免将未执行的复用检查误判为通过。
 退出码  0 正常    1 命中复用检查    2 参数、输入或运行错误
 
 示例  node bin/pairscope.mjs examples/rgb.csv examples/depth.csv --offset -1 --format csv
+      node bin/pairscope.mjs A.csv B.csv --auto-summary --format json
 `
 
 function options(argv) {
@@ -38,6 +43,7 @@ function options(argv) {
     tolerance: {type:'string', default:'4'},
     offset: {type:'string', default:'0'},
     format: {type:'string', default:'summary'},
+    'auto-summary': {type:'boolean'},
     'fail-on-reuse': {type:'boolean'},
     help: {type:'boolean', short:'h'},
   }})
@@ -75,7 +81,28 @@ function input(path, label) {
 
 // A millisecond is 10^6 ns. Avoid scientific notation for one-nanosecond deltas.
 const decimal = x => x.toFixed(6).replace(/\.?0+$/, '')
+
+// The threshold preserves cardinality only. Individual pair identities may change.
+function detailHint(r) {
+  return r.tight_edges<=r.limit
+    ? `改用 --tolerance ${decimal(r.tight_ms)} 可生成明细并保留 ${r.count} 对，具体配对可能变化。`
+    : `保留 ${r.count} 对所需的最小容差下仍有 ${r.tight_edges} 个候选，无法仅靠收紧容差保留该数量并生成明细。`
+}
+
 function summary(report) {
+  if (report.mode==='summary') {
+    const r=report
+    return [
+      `PairScope  mode=summary  A=${r.left_count}  B=${r.right_count}`,
+      `candidates=${r.edges}  limit=${r.limit}  max_pairs=${r.count}`,
+      `tolerance_ms=${decimal(r.tolerance)}  b_offset_ms=${decimal(r.offset)}`,
+      `tight_ns=${r.tight_ns}  tight_ms=${decimal(r.tight_ms)}  tight_candidates=${r.tight_edges}`,
+      `pairs_at_tight_minus_1ns=${r.below_count ?? '-'}`,
+      '候选数超过明细上限。未生成逐行配对或检查最近邻复用。',
+      detailHint(r),
+      '',
+    ].join('\n')
+  }
   const {left,right,edges,tolerance,offset} = report
   const lines = [
     `PairScope  A=${left.length}  B=${right.length}  candidates=${edges}  tolerance_ms=${decimal(tolerance)}  b_offset_ms=${decimal(offset)}`,
@@ -117,9 +144,15 @@ async function main() {
   if (opts.help) { process.stdout.write(help); return }
   const a=input(opts.files[0],'A'), b=input(opts.files[1],'B')
   await import('../web/engine.js')
-  const json=globalThis.pairScopeAnalyze(a,b,opts.unit,opts.tolerance,opts.offset)
+  const analyze=opts['auto-summary'] ? globalThis.pairScopeAnalyzeAuto : globalThis.pairScopeAnalyze
+  if (!analyze) throw Error('请运行 node tools/build.mjs 重新构建配对引擎。')
+  const json=analyze(a,b,opts.unit,opts.tolerance,opts.offset)
   const report=JSON.parse(json)
   if (report.error) throw Error(report.error)
+  // Reject unsupported requests before writing anything to a downstream pipe.
+  if (report.mode==='summary' && (opts.format==='csv' || opts['fail-on-reuse'])) {
+    throw Error(`候选数 ${report.edges} 超过 ${report.limit}。摘要模式无法输出 CSV 或执行 --fail-on-reuse。`+detailHint(report))
+  }
   if (opts.format==='csv') {
     let chunk=''
     for (const row of csv(report)) {

@@ -4,6 +4,8 @@
 
 **免安装体验**　登录 GitHub，打开 [PairScope checks](https://github.com/Creamy-Cakey/pairscope/actions/workflows/check.yml)，选择 main 分支最近一次成功的运行，在 Artifacts 下下载 `PairScope-offline`。解压后双击 `PairScope.html`。如果构建产物已过期，可以按下方命令重新生成。
 
+**先看两个例子**　示例 01 用四帧说明为什么 100% 命中仍会复用。示例 04 演示怎样将 599,100 个候选缩减到 10,000 个，保留全部 10,000 对并恢复逐行明细。下文的摘要功能从 0.2.0 源码开始提供，0.1.0 的原始接口保持兼容。
+
 ## 四个数字就能复现
 
 相机 A 在 0、4 ms 曝光。深度流 B 在 3、7 ms 采样。容差取 ±4 ms。你想给每张图分配一个独立的深度帧。
@@ -18,6 +20,22 @@
 
 ![离线工作台 · 橙色连线表示两个 A 帧选中了同一条 B 记录](docs/workbench.png)
 
+## 候选太多时，怎样保留配对数
+
+打开**示例 04 · 高频采样**。两轨每隔 100 μs 各采样一次，B 轨晚 1 到 12 μs。容差设为 3 ms 时，同一个 A 帧可能有几十个可选的 B 帧。网页先做精确计数，超过 500,000 个候选时自动显示摘要。
+
+| 时间容差 | 候选组合 | 最多可配 | 结果 |
+|---|---:|---:|---|
+| 3 ms | 599,100 | 10,000 对 | 仅显示摘要，给出最小容差 |
+| 0.012 ms | 10,000 | 10,000 对 | 可查看三种策略和逐行配对 |
+| 0.011999 ms | 9,167 | 9,167 对 | 再少 1 ns 就会少 833 对 |
+
+点击**应用最小容差，查看配对明细**，再在明细中定位 A 轨源文件第 9999 行。时间线和表格将同时高亮该帧。最小容差只保证数量，具体配对可能改变。
+
+![高频采样的候选数变化与最小容差](docs/dense.png)
+
+如果两轨各有 50,000 条同一时刻的记录，即使容差为零，仍会有 **25 亿个候选组合**，最多配成 50,000 对。此时只提供精确数量和阈值，可以导出不含原始时间戳的摘要。要核验摘要，请另存输入和单位。详见[算法说明](docs/algorithm.md)与[可复现实验](docs/validation.md)。
+
 ## 先跑一次
 
 使用 [MoonBit 官方工具链](https://www.moonbitlang.com/download)，浏览器和批处理入口另需 Node.js 20+。代码不依赖第三方 npm 包。以下命令均在仓库根目录运行。
@@ -30,7 +48,7 @@ node tools/build.mjs
 node tools/offline.mjs
 ```
 
-MoonBit 示例依次打印两次右侧索引 0、保序索引 0 → 0 与 1 → 1，以及最小窗口 3000000 ns。最后两条命令把同一个引擎编译成 JS，生成可双击打开的 **`dist/PairScope.html`**。支持离线使用，页面不向服务器传输文件。也可以直接打开构建后的 `web/index.html`。
+MoonBit 示例打印两次右侧索引 0、保序索引 0 → 0 与 1 → 1、最小窗口 3000000 ns，以及两个窗口下的候选数。最后两条命令把同一个引擎编译成 JS，生成可双击打开的 **`dist/PairScope.html`**。支持离线使用，页面不向服务器传输文件。也可以直接打开构建后的 `web/index.html`。
 
 - 先选“独立最近邻”，看两条橙线汇合。切换“保序最优”，点击最小容差按钮，再向左降低容差。
 - 选“固定时差”，把 B 轨偏移设为 −3 ms。示例中 B 晚到的 3 ms 被抵消，两路重新匹配。
@@ -44,6 +62,7 @@ MoonBit 示例依次打印两次右侧索引 0、保序索引 0 → 0 与 1 → 
 let stream = @align.Series::from_ns([0L, 4000000L], [3000000L, 7000000L])
 let count = stream.count_within(4000000L, 0L) // 2
 let window = stream.tolerance_for(2, 0L) // Some(3000000L)
+let stats = stream.summary(4000000L, 0L) // candidates, count, tight_ns, tight_edges, below_count
 let report = stream.compare(4000000L, 0L)
 let first = report.optimal[0] // a = 0, b = 0, residual = 3000000L
 ```
@@ -52,9 +71,11 @@ let first = report.optimal[0] // a = 0, b = 0, residual = 3000000L
 |---|---|---|
 | 只算能配多少对 | `Series::count_within` | 一次顺序扫描，常量额外空间 |
 | 给定目标对数反求最小容差 | `Series::tolerance_for` | 精确到纳秒，超过一天仍不可达返回 `None` |
+| 只要准确统计，无需明细 | `Series::summary` | 任意密度均返回强类型 `Summary`，不展开候选图 |
 | 查看三种配对、曲线和数量证明 | `Series::compare` | 强类型 `Report` 含配对、误差、最小容差和证书 |
 | 从首列文本读取 | `audit(a, b, unit, tolerance_ms, offset_ms)` | 保留真实文件行号，失败抛出 `AuditError` |
 | 跨语言传输 | `analyze` | JSON 字符串。失败时包含 `error` |
+| 按候选数自动选择输出 | `analyze_auto` | 50 万以内保留完整 JSON，超过时返回 `mode="summary"`，输入错误仍返回 `error` |
 
 **除文本入口外所有时间参数与残差均为 Int64 纳秒。** 在内存入口，样本位置从 0 开始，行号从 1 开始。重复时间戳保留为不同样本。公开类型和方法见 [接口清单](pkg.generated.mbti)。
 
@@ -68,13 +89,23 @@ node bin/pairscope.mjs examples/rgb.csv examples/depth.csv --format json | node 
 
 `--fail-on-reuse` 在最近邻发生复用时返回 1 并照常输出，输入或运行错误返回 2。CLI 的 CSV 同时列出三个策略。若表格软件将大整数转成浮点数，请将 `a_ns` 和 `b_ns` 按文本导入。
 
+默认 CLI 仍要求完整报告。处理密集数据时，显式启用 `--auto-summary`。以下命令适用于两份以纳秒为单位的有序文件。若第二条命令输出的 JSON 含 `mode="summary"`，可用第三条命令从原始文件独立重算。
+
+```sh
+node bin/pairscope.mjs A.csv B.csv --unit ns --tolerance 3 --auto-summary
+node bin/pairscope.mjs A.csv B.csv --unit ns --tolerance 3 --auto-summary --format json > result.json
+node qa/verify-summary.mjs result.json A.csv B.csv --unit ns
+```
+
+摘要缺少逐行配对和复用统计，超限时如同时请求 CSV 或 `--fail-on-reuse`，CLI 会明确返回 2。摘要核验器只需 Node 和两份原始输入，支持从标准输入读取摘要。完整报告使用下面的核验器。
+
 `node qa/verify.mjs report.json` **无需编译器和配对引擎**。它用报告中的原始时间戳和窗口验证保序可行解，再独立核对一个等大的候选图顶点覆盖。一个给出可达到的下界，另一个给出无法超过的上界。由此可以证明最大对数。误差最小性由另外的穷举和动态规划测试检查。详见 [算法和证据边界](docs/algorithm.md)。
 
 ## 输入约定和边界
 
 - UTF-8，两路各一份。可以是每行一个数，或逗号分隔文本的首列。可选首行字段名 `timestamp`、`t`、`time` 或 `stamp`。忽略空行及 `#` 注释行。只读取首列，支持首列简单双引号，不支持跨行 CSV 字段或科学记数法。
 - 两路使用共同单位 `s`、`ms`、`us` 或 `ns`。文本接口和界面的容差与偏移统一用十进制毫秒。每个原始时间戳在 0 到 9×10¹⁸ ns 之间。最多精确到整纳秒，拒绝倒序。回拨前后应分段处理。
-- 候选条件为 `abs(B + offset − A) ≤ tolerance`，包含边界。容差及偏移绝对值均不超过一天，容差非负。每路最多 50,000 条。完整报告超过 500,000 条候选边会拒绝计算，密集数据仍可调用只计数和反求容差接口。大输入会短暂占用浏览器主线程。
+- 候选条件为 `abs(B + offset − A) ≤ tolerance`，包含边界。容差及偏移绝对值均不超过一天，容差非负。每路最多 50,000 条。完整报告最多 500,000 个候选。大输入优先使用本地 Web Worker，改变参数会取消过期计算。大文件只预览开头，计算读取全文。
 - 适用于双相机采样、带独立触发的测试台记录，以及去除重传后两端同类事件的离线复核。先按设备、会话、事件类型分组。允许复用的低频观测可能更适合独立最近邻。时间接近无法证明内容相同、因果关系或真实同步，不估计未知漂移。
 
 ## 独立复现
@@ -84,8 +115,11 @@ moon fmt --check
 moon coverage analyze -p Creamy-Cakey/pairscope
 node qa/oracle.mjs --cases 5000 --seed 0xab1234
 node qa/verify.mjs --self-test
+node qa/verify-summary.mjs --self-test
+node qa/summary.mjs
 node qa/cli.mjs
 node bench/scale.mjs
+node bench/dense.mjs
 ```
 
 [纯 MoonBit 穷举](exhaustive_test.mbt) 直接枚举小样本中所有合法递增方案。JS 侧使用独立的稠密动态规划、暴力枚举、边界测试和证书篡改测试。持续集成配置见 [check.yml](.github/workflows/check.yml)。[开发与回归记录](docs/validation.md) 说明每轮发现的问题以及如何复现。

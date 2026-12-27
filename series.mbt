@@ -88,5 +88,17 @@ pub fn Series::compare(
   offset_ns : Int64,
 ) -> Report raise AuditError {
   check_limits(tolerance_ns, offset_ns)
-  run_report(self.left.copy(), self.right.copy(), tolerance_ns, offset_ns)
+  preflight(self.left.copy(), self.right.copy(), tolerance_ns, offset_ns).report()
+}
+
+///|
+/// Exact cardinality and tolerance diagnostics without building a graph.
+/// This never computes a minimum-cost assignment or emits sample identities.
+pub fn Series::summary(
+  self : Series,
+  tolerance_ns : Int64,
+  offset_ns : Int64,
+) -> Summary raise AuditError {
+  check_limits(tolerance_ns, offset_ns)
+  preflight(self.left, self.right, tolerance_ns, offset_ns).summary()
 }

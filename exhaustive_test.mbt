@@ -94,6 +94,37 @@ test "all tiny streams: 4332 assignments and 5415 minimum windows" {
           let report = series.compare(t, shift)
           assert_eq(report.optimal.length(), best.count)
           assert_eq(Some(report.tight_ns), least_window(scores, best.count))
+          // Every feasible edge appears once as a one-pair assignment.
+          // Check both summary windows and the count just below threshold
+          // against exhaustive scores, independently of the sliding scan.
+          let summary = series.summary(t, shift)
+          let mut edges = 0L
+          let mut tight_edges = 0L
+          let mut below = 0
+          for s in scores {
+            if s.count == 1 && s.peak <= t {
+              edges += 1L
+            }
+            if s.count == 1 && s.peak <= report.tight_ns {
+              tight_edges += 1L
+            }
+            if s.peak < report.tight_ns {
+              below = below.max(s.count)
+            }
+          }
+          assert_eq(summary.candidates, edges)
+          assert_eq(summary.count, best.count)
+          assert_eq(summary.tight_ns, report.tight_ns)
+          assert_eq(summary.tight_edges, tight_edges)
+          assert_eq(
+            summary.below_count,
+            if report.tight_ns == 0L {
+              None
+            } else {
+              Some(below)
+            },
+          )
+          assert_eq(summary.curve, report.curve)
           // Check the upper bound against all feasible pairs, even those
           // absent from the returned assignment.
           let c = report.certificate

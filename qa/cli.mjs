@@ -39,8 +39,11 @@ function invoke(args,code=0) {
 }
 
 test('help without input files',()=>{
-  assert.match(invoke(['--help']),/--fail-on-reuse/)
-  assert.equal(invoke(['-h']),invoke(['--help']))
+  const help=invoke(['--help'])
+  assert.match(help,/--fail-on-reuse/)
+  assert.match(help,/--auto-summary/)
+  assert.match(help,/mode="summary"/)
+  assert.equal(invoke(['-h']),help)
 })
 test('defaults match explicit settings, summary separates reuse and greedy loss',()=>{
   const summary=invoke(sample)
@@ -80,7 +83,7 @@ test('invalid, duplicate and missing options return 2 with no partial stdout',()
   for (const args of [[],[sample[0]],[...sample,'extra'],...[
     ['--unknown'],['--format','xml'],['--unit','days'],['--offset'],
     ['--tolerance','-1'],['--offset','1e3'],['--unit','s','--unit','ns'],
-    ['--fail-on-reuse=true'],
+    ['--fail-on-reuse=true'],['--auto-summary=false'],['--auto-summary','--auto-summary'],
   ].map(flags=>[...sample,...flags])]) invoke(args,2)
 })
 test('missing file, directory, malformed UTF-8, oversized input and clock rollback',()=>{
@@ -99,4 +102,71 @@ test('CSV flushes beyond pipe capacity without losing the last record',()=>{
   const rows=invoke([x,x,'--tolerance','0','--format','csv','--fail-on-reuse']).trimEnd().split('\r\n')
   assert.equal(rows.length,3601)
   assert.equal(rows.at(-1),'optimal,1200,1199000000,1200,1199000000,0,1,matched,0,0')
+})
+test('opting in preserves complete reports, CSV, reuse checks and input errors below the limit',()=>{
+  for (const format of ['summary','json','csv']) {
+    const args=[...sample,'--format',format,'--fail-on-reuse']
+    assert.equal(invoke([...args,'--auto-summary'],1),invoke(args,1))
+  }
+  const bad=[...sample,'--tolerance','-1']
+  assert.equal(invoke([...bad,'--auto-summary'],2),invoke(bad,2))
+})
+test('exactly 500,000 candidates still produce details, one more requires opt-in',()=>{
+  // At B offset −1 ns the last records differ by 1 ns. All other edges have zero lag.
+  const a=fixture('dense-a.csv','0\n'.repeat(1000)+'100\n')
+  const b=fixture('dense-b.csv','1\n'.repeat(500)+'102\n')
+  const files=[a,b,'--unit','ns','--offset','-0.000001']
+  const full=JSON.parse(invoke([...files,'--auto-summary','--format=json','--tolerance','0','--fail-on-reuse'],1))
+  assert.equal(full.edges,500000)
+  assert.equal(full.optimal.pairs.length,500)
+  assert.equal(full.nearest.reused,999)
+  const dense=[...files,'--tolerance','0.000002']
+  assert.match(invoke([...dense,'--format=json'],2),/500000/)
+  const auto=[...dense,'--auto-summary']
+  const r=JSON.parse(invoke([...auto,'--format=json']))
+  assert.equal(r.mode,'summary')
+  assert.equal(r.version,'summary-1.0')
+  assert.deepEqual([r.edges,r.count,r.tight_ns,r.tight_edges,r.below_count],[500001,501,'1',500001,500])
+  for (const key of ['left','right','nearest','greedy','optimal','cover']) assert.ok(!(key in r))
+  const text=invoke(auto)
+  assert.match(text,/mode=summary  A=1001  B=501/)
+  assert.match(text,/candidates=500001  limit=500000  max_pairs=501/)
+  assert.match(text,/tolerance_ms=0\.000002  b_offset_ms=-0\.000001/)
+  assert.match(text,/tight_ns=1  tight_ms=0\.000001  tight_candidates=500001/)
+  assert.match(text,/pairs_at_tight_minus_1ns=500/)
+  assert.doesNotMatch(text,/^nearest|^optimal/m)
+  assert.match(text,/仍有 500001 个候选/)
+  // invoke(...,2) also checks stdout is empty, so a failed reuse gate never emits success data.
+  assert.match(invoke([...auto,'--format=csv'],2),/500001.*CSV/)
+  assert.match(invoke([...auto,'--format=json','--fail-on-reuse'],2),/500001.*--fail-on-reuse/)
+})
+test('a narrower feasible window recovers details without reducing the maximum count',()=>{
+  const a=fixture('ramp.csv',Array.from({length:800},(_,i)=>i*10).join('\n'))
+  const b=fixture('lag.csv',Array.from({length:800},(_,i)=>i*10+1).join('\n'))
+  const args=[a,b,'--unit','ns','--auto-summary']
+  const report=invoke([...args,'--format=json'])
+  const verify=(input,status)=>{
+    const p=spawnSync(process.execPath,[join(root,'qa','verify-summary.mjs'),'-',a,b,'--unit','ns'],
+      {cwd:work,encoding:'utf8',timeout:15000,windowsHide:true,input})
+    if(p.error)throw p.error
+    assert.equal(p.status,status,p.stderr)
+    return status?p.stderr:p.stdout
+  }
+  assert.match(verify(report,0),/640000.*800.*1 ns/)
+  assert.match(verify(JSON.stringify({...JSON.parse(report),tight_edges:801}),1),/候选数/)
+  const info=invoke(args)
+  assert.match(info,/candidates=640000  limit=500000  max_pairs=800/)
+  assert.match(info,/tight_ns=1  tight_ms=0\.000001  tight_candidates=800/)
+  assert.match(info,/pairs_at_tight_minus_1ns=0/)
+  const recommendation=info.match(/--tolerance ([\d.]+)/)?.[1]
+  assert.equal(recommendation,'0.000001')
+  const retried=invoke([...args,'--tolerance',recommendation,'--fail-on-reuse'])
+  assert.match(retried,/^optimal\s+800\s+800\s+0\s+0\s+0\b/m)
+})
+test('maximum input counts all 2.5 billion candidates and distinguishes undefined lower window',()=>{
+  const file=fixture('max.csv','0\n'.repeat(50000))
+  const text=invoke([file,file,'--auto-summary','--tolerance','0'])
+  assert.match(text,/candidates=2500000000  limit=500000  max_pairs=50000/)
+  assert.match(text,/tight_ns=0  tight_ms=0  tight_candidates=2500000000/)
+  assert.match(text,/pairs_at_tight_minus_1ns=-/)
 })

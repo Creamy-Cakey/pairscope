@@ -46,6 +46,7 @@ function membership(list, length, name) {
 }
 
 function verify(report) {
+  requireThat(report?.mode !== 'summary', '摘要需原始输入。请用 node qa/verify-summary.mjs summary.json A.csv B.csv --unit ms，单位按实际输入调整。')
   const { left, right, tolerance, offset, optimal, cover, unmatched } = report ?? {}
   const a = timestamps(left, 'A')
   const b = timestamps(right, 'B', ns(offset, '偏移'))

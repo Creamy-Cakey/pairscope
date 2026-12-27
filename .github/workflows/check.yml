@@ -28,10 +28,13 @@ jobs:
         run: |
           node tools/build.mjs
           node qa/oracle.mjs --cases 5000 --seed 0xab1234
+          node qa/summary.mjs
           node qa/cli.mjs
           node qa/verify.mjs --self-test
+          node qa/verify-summary.mjs --self-test
           node bin/pairscope.mjs examples/rgb.csv examples/depth.csv --format json | node qa/verify.mjs -
           node bench/scale.mjs
+          node bench/dense.mjs
           node tools/offline.mjs
       - uses: actions/upload-artifact@v4
         with:

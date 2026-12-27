@@ -24,16 +24,15 @@ pub struct Report {
 }
 
 ///|
-/// Produce a sparse feasibility graph. Within each row, visit column indices
-/// in descending order. This is what makes in-place Fenwick updates safe.
-fn candidates(
+/// Both endpoints advance monotonically. Use the same half-open spans for
+/// preflight and enumeration so their inclusive tolerance rules cannot drift.
+fn scan_windows(
   xs : Array[Stamp],
   ys : Array[Stamp],
   limit : Int64,
   offset : Int64,
-  nearest : Array[Pair],
-) -> Array[Pair] raise AuditError {
-  let edges = []
+  visit : (Int32, Int32, Int32) -> Unit,
+) -> Unit {
   let mut lo = 0
   let mut hi = 0
   for i, x in xs {
@@ -47,17 +46,75 @@ fn candidates(
     while hi < ys.length() && ys[hi].ns <= base + limit {
       hi += 1
     }
-    if edges.length() + (hi - lo) > MAX_EDGES {
-      raise Invalid(
-        "候选配对超过 500000 条。请缩小容差，或按采集片段分别检查。",
-      )
+    if hi > lo {
+      visit(i, lo, hi)
     }
-    if hi == lo {
-      continue
-    }
+  }
+}
+
+///|
+/// Even valid input can have 50,000² edges, exceeding signed Int32.
+fn count_edges(
+  xs : Array[Stamp],
+  ys : Array[Stamp],
+  limit : Int64,
+  offset : Int64,
+) -> Int64 {
+  let mut count = 0L
+  scan_windows(xs, ys, limit, offset, fn(_, lo, hi) {
+    count += (hi - lo).to_int64()
+  })
+  count
+}
+
+///|
+/// An exact preflight before any allocation proportional to edge count.
+priv struct Analysis {
+  left : Array[Stamp]
+  right : Array[Stamp]
+  tolerance : Int64
+  offset : Int64
+  edges : Int64
+}
+
+///|
+fn preflight(
+  left : Array[Stamp],
+  right : Array[Stamp],
+  tolerance : Int64,
+  offset : Int64,
+) -> Analysis {
+  {
+    left,
+    right,
+    tolerance,
+    offset,
+    edges: count_edges(left, right, tolerance, offset),
+  }
+}
+
+///|
+/// Produce a sparse feasibility graph. Within each row, visit column indices
+/// in descending order. This is what makes in-place Fenwick updates safe.
+fn Analysis::candidates(
+  self : Analysis,
+  nearest : Array[Pair],
+) -> Array[Pair] raise AuditError {
+  if self.edges > MAX_EDGES.to_int64() {
+    raise Invalid(
+      "候选配对超过 500000 条。请缩小容差，或按采集片段分别检查。",
+    )
+  }
+  let edges = Array(capacity=self.edges.to_int())
+  scan_windows(self.left, self.right, self.tolerance, self.offset, fn(
+    i,
+    lo,
+    hi,
+  ) {
+    let base = self.left[i].ns - self.offset
     let mut best = edges.length()
     for j = hi - 1; j >= lo; j = j - 1 {
-      let p : Pair = { a: i, b: j, residual: ys[j].ns - base, }
+      let p : Pair = { a: i, b: j, residual: self.right[j].ns - base, }
       edges.push(p)
       // Equal residuals go to the earlier source row.
       if p.residual.abs() <= edges[best].residual.abs() {
@@ -65,7 +122,7 @@ fn candidates(
       }
     }
     nearest.push(edges[best])
-  }
+  })
   edges
 }
 
@@ -134,7 +191,8 @@ fn better(paths : Array[Chain], x : Int32, y : Int32) -> Int32 {
 /// accumulated L1 distance as secondary criterion. A prefix query for j
 /// reads only columns < j. Later writes of the same row are all to the left.
 fn ordered(edges : Array[Pair], width : Int32) -> Array[Pair] {
-  let paths : Array[Chain] = [{ count: 0, cost: 0L, prev: 0, }]
+  let paths : Array[Chain] = Array(capacity=edges.length() + 1)
+  paths.push({ count: 0, cost: 0L, prev: 0, })
   let tree = Array::make(width + 1, 0)
   let mut winner = 0
   for e in edges {
@@ -208,6 +266,15 @@ fn tight_limit(
   if count == 0 {
     return 0L
   }
+  // An increasing bijection between equal-length streams must map i to i.
+  // Its largest absolute residual is the exact threshold, even for ties.
+  if count == a.length() && count == b.length() {
+    let mut peak = 0L
+    for i, x in a {
+      peak = peak.max((b[i].ns + offset - x.ns).abs())
+    }
+    return peak
+  }
   let mut lo = 0L
   let mut hi = t
   while lo < hi {
@@ -231,15 +298,25 @@ fn sweep(
   let end = if t == 0L { 1000000L } else { (2L * t).min(MAX_WINDOW) }
   let out = []
   let mut last = -1L
+  // Once the shorter stream is saturated, widening the window cannot
+  // change cardinality. Keep all the curve points but skip extra passes.
+  let ceiling = a.length().min(b.length())
+  let mut count = 0
+  fn append(window : Int64) -> Unit {
+    if count < ceiling {
+      count = capacity(a, b, window, offset)
+    }
+    out.push((window, count))
+  }
   for k in 0..<17 {
     let value = end * k.to_int64() / 16L
     if value == last {
       continue
     }
     if last < t && t < value {
-      out.push((t, capacity(a, b, t, offset)))
+      append(t)
     }
-    out.push((value, capacity(a, b, value, offset)))
+    append(value)
     last = value
   }
   out
@@ -255,22 +332,29 @@ pub fn audit(
   tolerance_ms : String,
   offset_ms : String,
 ) -> Report raise AuditError {
+  prepare(left_text, right_text, unit, tolerance_ms, offset_ms).report()
+}
+
+///|
+fn prepare(
+  left_text : String,
+  right_text : String,
+  unit : String,
+  tolerance_ms : String,
+  offset_ms : String,
+) -> Analysis raise AuditError {
   let tolerance = window_value(tolerance_ms, false)
   let offset = window_value(offset_ms, true)
   let left = parse_stream(left_text, unit, "左轨")
   let right = parse_stream(right_text, unit, "右轨")
-  run_report(left, right, tolerance, offset)
+  preflight(left, right, tolerance, offset)
 }
 
 ///|
-fn run_report(
-  left : Array[Stamp],
-  right : Array[Stamp],
-  tolerance : Int64,
-  offset : Int64,
-) -> Report raise AuditError {
+fn Analysis::report(self : Analysis) -> Report raise AuditError {
+  let { left, right, tolerance, offset, .. } = self
   let nearest = []
-  let edges = candidates(left, right, tolerance, offset, nearest)
+  let edges = self.candidates(nearest)
   let optimal = ordered(edges, right.length())
   let certificate = certify(left.length(), right.length(), edges, optimal)
   let greedy = cheapest_first(edges, left.length(), right.length())

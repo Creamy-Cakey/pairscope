@@ -36,6 +36,8 @@ test "guard raw arrays and offsets before any addition or abs" {
   }
   let s = Series::from_ns([0L], [0L])
   expect_invalid(() => ignore(s.compare(-1L, 0L)))
+  expect_invalid(() => ignore(s.summary(-1L, 0L)))
+  expect_invalid(() => ignore(s.summary(0L, MAX_WINDOW + 1L)))
   expect_invalid(() => ignore(s.tolerance_for(-1, 0L)))
   expect_invalid(() => ignore(s.count_within(0L, -9223372036854775808L)))
   expect_invalid(() => ignore(s.compare(9223372036854775807L, 0L)))

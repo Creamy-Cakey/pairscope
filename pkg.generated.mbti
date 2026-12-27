@@ -9,6 +9,8 @@ import {
 // Values
 pub fn analyze(String, String, String, String, String) -> String
 
+pub fn analyze_auto(String, String, String, String, String) -> String
+
 pub fn audit(String, String, String, String, String) -> Report raise AuditError
 
 pub fn parse_stream(String, String, String) -> Array[Stamp] raise AuditError
@@ -53,6 +55,7 @@ type Series
 pub fn Series::compare(Self, Int64, Int64) -> Report raise AuditError
 pub fn Series::count_within(Self, Int64, Int64) -> Int32 raise AuditError
 pub fn Series::from_ns(Array[Int64], Array[Int64]) -> Self raise AuditError
+pub fn Series::summary(Self, Int64, Int64) -> Summary raise AuditError
 pub fn Series::tolerance_for(Self, Int32, Int64) -> Int64? raise AuditError
 
 #derive(Eq, @debug.Debug)
@@ -60,6 +63,20 @@ pub struct Stamp {
   line : Int32
   ns : Int64
 }
+
+pub struct Summary {
+  left_count : Int32
+  right_count : Int32
+  offset : Int64
+  tolerance : Int64
+  candidates : Int64
+  count : Int32
+  tight_ns : Int64
+  tight_edges : Int64
+  below_count : Int32?
+  curve : Array[(Int64, Int32)]
+}
+pub fn Summary::json(Self) -> @json.Json
 
 // Type aliases
 

@@ -26,6 +26,29 @@ test "a count-only request can handle billions of implicit candidates" {
   assert_eq(s.count_within(1L, 0L), 50000)
   assert_eq(s.tolerance_for(49999, 0L), Some(1L))
   assert_eq(s.tolerance_for(50000, -1L), Some(0L))
+  let summary = s.summary(1L, 0L)
+  assert_eq(summary.candidates, 2500000000L)
+  assert_eq(summary.tight_edges, 2500000000L)
+  assert_eq(summary.count, 50000)
+  assert_eq(summary.tight_ns, 1L)
+  assert_eq(summary.below_count, Some(0))
+  assert_true(summary.json().stringify().contains("\"edges\":2500000000"))
+}
+
+///|
+test "dense summary identifies the exact threshold to recover details" {
+  let a = Array::makei(1000, i => i.to_int64() * 10L)
+  let b = Array::makei(1000, i => i.to_int64() * 10L + 7L)
+  let s = @pairscope.Series::from_ns(a, b)
+  let summary = s.summary(10000L, -4L)
+  assert_eq(summary.candidates, 1000000L)
+  assert_eq(summary.count, 1000)
+  assert_eq(summary.tight_ns, 3L)
+  assert_eq(summary.tight_edges, 1000L)
+  assert_eq(summary.below_count, Some(0))
+  let detail = s.compare(summary.tight_ns, summary.offset)
+  assert_eq(detail.optimal.length(), summary.count)
+  assert_eq(detail.candidates.to_int64(), summary.tight_edges)
 }
 
 ///|
