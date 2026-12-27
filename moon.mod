@@ -1,4 +1,4 @@
-name = "pairscope/audit"
+name = "Creamy-Cakey/pairscope"
 
 version = "0.1.0"
 

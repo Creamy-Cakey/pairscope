@@ -1,5 +1,5 @@
 // Generated file, DON'T EDIT IT
-package "pairscope/audit"
+package "Creamy-Cakey/pairscope"
 
 import {
   "moonbitlang/core/debug",

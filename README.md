@@ -38,7 +38,7 @@ MoonBit 示例依次打印两次右侧索引 0、保序索引 0 → 0 与 1 → 
 
 ## 从 MoonBit 使用
 
-当前源码的本地模块标识为 `pairscope/audit`。在同一模块的其他包里按 [示例清单](cmd/example/moon.pkg) 导入根包并起别名 `@align`。下列调用置于可以处理 `AuditError` 的函数内，完整的错误处理见 [可运行示例](cmd/example/main.mbt)。
+当前源码的本地模块标识为 `Creamy-Cakey/pairscope`。在同一模块的其他包里按 [示例清单](cmd/example/moon.pkg) 导入根包并起别名 `@align`。下列调用置于可以处理 `AuditError` 的函数内，完整的错误处理见 [可运行示例](cmd/example/main.mbt)。
 
 ```moonbit
 let stream = @align.Series::from_ns([0L, 4000000L], [3000000L, 7000000L])
@@ -81,7 +81,7 @@ node bin/pairscope.mjs examples/rgb.csv examples/depth.csv --format json | node 
 
 ```sh
 moon fmt --check
-moon coverage analyze -p pairscope/audit
+moon coverage analyze -p Creamy-Cakey/pairscope
 node qa/oracle.mjs --cases 5000 --seed 0xab1234
 node qa/verify.mjs --self-test
 node qa/cli.mjs

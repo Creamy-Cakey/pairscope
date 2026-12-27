@@ -1,5 +1,5 @@
 import {
-  "pairscope/audit" @core,
+  "Creamy-Cakey/pairscope" @core,
 }
 
 pkgtype(kind: "foreign_library")

@@ -70,7 +70,7 @@ test "all tiny streams: 4332 assignments and 5415 minimum windows" {
   assert_eq(streams.length(), 19)
   for a in streams {
     for b in streams {
-      let series = @audit.Series::from_ns(a, b)
+      let series = @pairscope.Series::from_ns(a, b)
       for shift in [-1L, 0L, 1L] {
         let scores = all_scores(a, b, shift)
         for target in 0..<5 {

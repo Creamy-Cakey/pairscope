@@ -21,7 +21,7 @@ jobs:
           moon check --target js,wasm-gc,wasm --deny-warn
           moon build --target js,wasm-gc,wasm
           moon test --target js,wasm-gc,wasm --deny-warn
-          moon coverage analyze -p pairscope/audit
+          moon coverage analyze -p Creamy-Cakey/pairscope
           moon run cmd/example --target wasm-gc
           moon package --list
       - name: Compiled engine, independent references and interface contracts

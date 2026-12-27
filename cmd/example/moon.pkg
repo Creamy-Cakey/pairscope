@@ -1,5 +1,5 @@
 import {
-  "pairscope/audit" @align,
+  "Creamy-Cakey/pairscope" @align,
 }
 
 pkgtype(kind: "executable")
