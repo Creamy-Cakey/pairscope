@@ -115,6 +115,11 @@ nav .quiet{color:#354f55}
 .params p,.curve p{font-size:12px;margin-top:8px}
 .curve{margin:0 22px;padding:15px 0 16px;border-top:1px solid var(--line);flex:1;display:flex;flex-direction:column}
 #curve-readout{font:600 12px var(--mono);color:var(--green)}
+#tight{justify-content:space-between;text-align:left;font-size:12px;line-height:1.5;color:var(--green);background:#eaf6f2;margin-top:8px;padding:7px 10px;overflow-wrap:anywhere}
+#tight .ico{height:16px;width:16px}
+#tight:enabled:hover{background:#d9f0e8}
+#tight:disabled{opacity:1;color:#456760}
+#tight.idle{background:#f2f5f6;color:#536b72;font-weight:500}
 #spark{height:91px;flex:1;margin:8px 3px 0 0}
 #spark .focusable{cursor:pointer}
 .details .head{padding:14px 22px}

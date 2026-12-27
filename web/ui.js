@@ -49,7 +49,7 @@ function setRange() {
   $("range-max").textContent=fmt(max)+" ms";
 }
 function load(key,override) {
-  clearTimeout(timer);
+  clearTimeout(timer);timer=null;
   const input=override || samples[key];
   try {
     const res=analyze(input,input.tol,"0");
@@ -66,16 +66,16 @@ function load(key,override) {
   }
 }
 function recompute() {
-  clearTimeout(timer);
+  clearTimeout(timer);timer=null;
   if(!source)return;
   try {ready(analyze(source,$("tol").value,$("offset").value))}
   catch(e) {
     issue("error",e.message+"　下方保留上一次有效结果。");
-    $("export").disabled=true;
+    $("export").disabled=$("tight").disabled=true;
   }
 }
 function schedule() {
-  clearTimeout(timer);$("export").disabled=true;
+  clearTimeout(timer);$("export").disabled=$("tight").disabled=true;
   timer=setTimeout(recompute,report&&report.edges>60000?120:45);
 }
 function switchPolicy(id) {
@@ -98,7 +98,24 @@ function updatePolicy() {
     btn.setAttribute("aria-label",methods[key]+"，"+r.count+" 对，独立 B 帧 "+r.distinct+"，"+tag+(r.count?"，平均绝对偏差 "+fmt(r.mean)+" 毫秒":""));
   }
   $("strategies").classList.toggle("big",n>999||Object.keys(methods).some(key=>report[key].mean>999));
-  draw();describe();showRows(true);
+  updateTight();draw();describe();showRows(true);
+}
+function updateTight() {
+  const btn=$("tight"), count=report.optimal.count;
+  btn.hidden=!Number.isFinite(report.tight_ms);
+  if(btn.hidden)return;
+  const value=msStr(report.tight_ms)+" ms";
+  const tight=report.tight_ms===report.tolerance;
+  const applied=tight&&policy==="optimal";
+  const label=!count?"暂无配对，请调整偏移或放宽容差。":
+    tight?"可配 "+count+" 对，已是最小容差 "+value:
+    "仍可配 "+count+" 对，容差最小可设为 "+value;
+  const action="切换至保序最优，并应用 "+value+"。具体配对可能改变。";
+  btn.disabled=!count||applied||$("export").disabled;
+  btn.classList.toggle("idle",!count);
+  btn.title=btn.disabled?"":action;
+  btn.setAttribute("aria-label",label+(btn.disabled?"":"。"+action));
+  btn.innerHTML="<span>"+label+"</span>"+(count?'<svg aria-hidden="true" class="ico"><use href="#i-'+(applied?"check":"right")+'"/></svg>':"");
 }
 function describe() {
   const n=report.left.length,o=report.optimal.count;
@@ -387,10 +404,20 @@ $("range").oninput=e=>{
   x.style.setProperty("--percent",100*value/x.max+"%");schedule();
 };
 $("tol").oninput=$("offset").oninput=schedule;
-$("range").onchange=$("tol").onchange=$("offset").onchange=recompute;
+// A change on blur can arrive after the debounced render. Replacing the
+// element under the pointer then would swallow a click on the chart or button.
+$("range").onchange=$("tol").onchange=$("offset").onchange=()=>{if(timer)recompute()};
 function adjust(dir){$("offset").value=msStr(clamp((+$("offset").value||0)+dir*nudge,-bound,bound));recompute()}
 $("less").onclick=()=>adjust(-1);$("more").onclick=()=>adjust(1);
 $("reset").onclick=()=>{$("offset").value="0";$("tol").value=source.tol;recompute()};
+$("tight").onclick=()=>{
+  const value=msStr(report.tight_ms);
+  try {
+    const next=analyze(source,value,$("offset").value);
+    policy="optimal";filter="all";rowPage=0;
+    $("tol").value=value;ready(next);
+  } catch(e) {issue("error",e.message)}
+};
 function activatePoint(e) {
   const el=e.target.closest("[data-time]");
   if(!el)return;
