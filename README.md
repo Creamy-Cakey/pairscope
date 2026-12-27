@@ -1,6 +1,8 @@
 # PairScope · 两路时间戳，一帧用几次？
 
-**面向有序事件流的一对一配对及可核验的数量上界。** 在 MoonBit 中直接传入纳秒数组，或直接导入两份时间戳文件，用离线页面逐行复盘。适用于共用时基或已知固定偏移的两路采样。
+**面向有序事件流的一对一配对及可核验的数量上界。** 在 MoonBit 中传入纳秒数组，或导入两份时间戳文件，用离线页面逐行复盘。适用于共用时基或已知固定偏移的两路采样。
+
+**免安装体验**　登录 GitHub，打开 [PairScope checks](https://github.com/Creamy-Cakey/pairscope/actions/workflows/check.yml)，选择 main 分支最近一次成功的运行，在 Artifacts 下下载 `PairScope-offline`。解压后双击 `PairScope.html`。如果构建产物已过期，可以按下方命令重新生成。
 
 ## 四个数字就能复现
 

@@ -4,6 +4,8 @@ version = "0.1.0"
 
 readme = "README.md"
 
+repository = "https://github.com/Creamy-Cakey/pairscope"
+
 license = "MIT"
 
 description = "Auditable one-to-one alignment of ordered timestamp streams"
