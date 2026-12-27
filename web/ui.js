@@ -10,6 +10,7 @@ const samples = {
        right:"0.501\n31.236\n65.613\n100.45\n165.15\n203.517\n234.627\n267.118\n300.802\n334.215\n365.967\n398.971\n499.231",unit:"ms",tol:"3"}
 };
 let sample = "reuse", policy = "nearest", filter = "all", page = 0, rowPage = 0, pageSize = 8;
+let outside = new Set();
 let report, source, data, timer, pageMax, rows = [], byA = [], uses = [], nudge = 1;
 const tableSize = 12, bound = 86400000;
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
@@ -36,7 +37,7 @@ function ready(res) {
   $("source").textContent=(sample==="input"?"本地导入":"模拟数据")+"　A 轨 "+left.length+" 帧　B 轨 "+right.length+" 帧　"+report.edges+" 个候选对"+(duplicate?"　"+duplicate+" 个重复时间戳":"");
   setRange();
   updatePolicy();
-  if (sample==="offset") $("nudge-note").textContent="B 轨晚了 3 ms。把偏移设为 −3 试试。";
+  if (sample==="offset") $("nudge-note").textContent=report.offset===-3?"偏移已抵消示例中的 3 ms 延迟。":"B 轨晚了 3 ms。把偏移设为 −3 试试。";
   else $("nudge-note").textContent="正值让 B 轨向右移，负值向左移。";
 }
 function setRange() {
@@ -84,6 +85,7 @@ function switchPolicy(id) {
 }
 function updatePolicy() {
   data=report[policy];
+  outside=new Set(report.unmatched?.outside||[]);
   byA=new Array(report.left.length);uses=new Int32Array(report.right.length);
   for(const p of data.pairs){byA[p[0]]=p;uses[p[1]]++}
   const n=report.left.length;
@@ -136,6 +138,7 @@ function describe() {
   } else if(policy==="optimal") {
     title=o===n?"A 轨所有帧都有独立配对":o+" 对通过一对一匹配，"+(n-o)+" 个 A 帧未配对";
     body=(o>g?"比贪心多配 "+(o-g)+" 对。":"")+"在配对数最多的保序方案中，绝对偏差总和最小，为 "+data.total_ns+" ns。";
+    if(n>o && report.unmatched) body+=" 其中 "+report.unmatched.outside.length+" 帧在窗口内无候选，"+report.unmatched.contended.length+" 帧的候选已被占用。";
     if(r.reused) action="nearest";
   } else {
     title="共配对 "+data.count+" 帧，没有复用";
@@ -307,7 +310,7 @@ function drawCurve() {
   host.innerHTML=s+"</svg>";
   readCurve();
 }
-function readCurve(el){$("curve-readout").textContent=(el?fmt(+el.dataset.time):fmt(report.tolerance))+" ms · "+(el?el.dataset.count:report.optimal.count)+" 对"}
+function readCurve(el){$("curve-readout").textContent=(el&&+el.dataset.time!==report.tolerance?"预览 ":"")+(el?fmt(+el.dataset.time):fmt(report.tolerance))+" ms · "+(el?el.dataset.count:report.optimal.count)+" 对"}
 function showRows(refresh=false) {
   if(refresh){
     rows=[];
@@ -320,7 +323,9 @@ function showRows(refresh=false) {
   $("row-note").textContent=methods[policy]+" · 共 "+rows.length+" 条 · 行号含表头与注释";
   $("rows").innerHTML=rows.slice(rowPage*tableSize,(rowPage+1)*tableSize).map(([i,j,v])=>{
     const a=report.left[i],b=report.right[j],unpaired=!a||!b,reused=uses[j]>1;
-    const status=unpaired?"未配对":reused?"复用 ×"+uses[j]:"已配对";
+    const reason=policy==="optimal" && a && !b && report.unmatched
+      ? (outside.has(i)?"窗口内无候选":"候选被占用") : "未配对";
+    const status=unpaired?reason:reused?"复用 ×"+uses[j]:"已配对";
     return '<tr>'+[a?.line??"—",a?.ns??"—",b?.line??"—",b?.ns??"—",v==null?"—":exact(v)].map(t=>"<td>"+t+"</td>").join("")+'<td><span class="tag '+(unpaired?"idle":reused?"warn":"")+'">'+status+"</span></td></tr>";
   }).join("")||'<tr><td colspan="6">当前策略没有此类记录。</td></tr>';
 }
@@ -427,7 +432,7 @@ function activatePoint(e) {
 }
 $("spark").onclick=activatePoint;
 $("spark").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();activatePoint(e)}};
-for(const name of ["pointerover","focusin"])$("spark").addEventListener(name,e=>readCurve(e.target.closest("[data-time]")));
+for(const name of ["pointermove","focusin"])$("spark").addEventListener(name,e=>readCurve(e.target.closest("[data-time]")));
 for(const name of ["pointerleave","focusout"])$("spark").addEventListener(name,()=>readCurve());
 function unhighlight(){
   $("hint").hidden=true;
