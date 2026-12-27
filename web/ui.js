@@ -1,0 +1,434 @@
+// The matching, parsing, scoring and tolerance sweep all run in the same MoonBit engine as the CLI.
+"use strict";
+(() => {
+const $ = id => document.getElementById(id);
+const methods = {nearest:"独立最近邻",greedy:"误差贪心",optimal:"保序最优"};
+const samples = {
+  reuse:{left:"0\n4",right:"3\n7",unit:"ms",tol:"4"},
+  offset:{left:"timestamp\n0\n10\n20\n30\n40\n50\n60\n70",right:"timestamp\n3\n13\n23\n33\n43\n53\n63\n73",unit:"ms",tol:"2"},
+  gap:{left:"0\n33.333\n66.667\n100\n133.333\n166.667\n200\n233.333\n266.667\n300\n333.333\n366.667\n400\n433.333\n466.667\n500",
+       right:"0.501\n31.236\n65.613\n100.45\n165.15\n203.517\n234.627\n267.118\n300.802\n334.215\n365.967\n398.971\n499.231",unit:"ms",tol:"3"}
+};
+let sample = "reuse", policy = "nearest", filter = "all", page = 0, rowPage = 0, pageSize = 8;
+let report, source, data, timer, pageMax, rows = [], byA = [], uses = [], nudge = 1;
+const tableSize = 12, bound = 86400000;
+const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+const plain = v => Math.abs(v)<1e-12 ? "0" : v.toFixed(6).replace(/\.?0+$/,"");
+const fmt = v => Math.abs(v)>=1e6 ? v.toExponential(2) : Math.abs(v)>0 && Math.abs(v)<.001 ? v.toExponential(1) : String(Number(v.toFixed(3)));
+const signed = v => (v>0 ? "+" : "") + fmt(v);
+const exact = v => Number.isInteger(v) ? String(v) : plain(v);
+const msStr = v => plain(Math.round(v*1e6)/1e6);
+function issue(id,message) {
+  const el=$(id); el.hidden=!message; el.textContent=message || "";
+}
+function analyze(input,tolerance,offset) {
+  if (typeof window.pairScopeAnalyze!=="function") throw Error("未找到 MoonBit 计算引擎。请将构建生成的 engine.js 放在页面同一目录。");
+  if (!tolerance.trim() || !offset.trim()) throw Error("请填写匹配容差和 B 轨偏移。");
+  const result=JSON.parse(window.pairScopeAnalyze(input.left,input.right,input.unit,tolerance,offset));
+  if (result.error) throw Error(result.error);
+  return result;
+}
+function ready(res) {
+  report=res; issue("error",""); $("report").hidden=false; $("export").disabled=false;
+  const left=report.left,right=report.right;
+  const duplicates=a=>a.reduce((n,s,i)=>n+Number(i>0&&a[i-1].ns===s.ns),0);
+  const duplicate=duplicates(left)+duplicates(right);
+  $("source").textContent=(sample==="input"?"本地导入":"模拟数据")+"　A 轨 "+left.length+" 帧　B 轨 "+right.length+" 帧　"+report.edges+" 个候选对"+(duplicate?"　"+duplicate+" 个重复时间戳":"");
+  setRange();
+  updatePolicy();
+  if (sample==="offset") $("nudge-note").textContent="B 轨晚了 3 ms。把偏移设为 −3 试试。";
+  else $("nudge-note").textContent="正值让 B 轨向右移，负值向左移。";
+}
+function setRange() {
+  const base=Number(source.tol);
+  const max=Math.min(bound,Math.max(base===0?1:base*2,report.tolerance));
+  nudge=Math.max(.000001,Math.min(1000,10**Math.floor(Math.log10(max/4))));
+  $("less").title="−"+plain(nudge)+" ms"; $("more").title="+"+plain(nudge)+" ms";
+  $("range").max=msStr(max); $("range").step="any"; $("range").value=msStr(report.tolerance);
+  $("range").style.setProperty("--percent",(report.tolerance*100/max)+"%");
+  $("range-max").textContent=fmt(max)+" ms";
+}
+function load(key,override) {
+  clearTimeout(timer);
+  const input=override || samples[key];
+  try {
+    const res=analyze(input,input.tol,"0");
+    source=input;sample=key;policy="nearest";filter="all";page=rowPage=0;
+    if (override) {samples.input=override;$("custom").hidden=false}
+    $("example").value=key;
+    $("tol").value=input.tol;$("offset").value="0";
+    ready(res);return true;
+  } catch(e) {
+    $("example").value=sample;
+    issue(override ? "import-error" : "error",e.message);
+    if(!report)$("source").textContent="请检查输入数据或计算引擎。";
+    return false;
+  }
+}
+function recompute() {
+  clearTimeout(timer);
+  if(!source)return;
+  try {ready(analyze(source,$("tol").value,$("offset").value))}
+  catch(e) {
+    issue("error",e.message+"　下方保留上一次有效结果。");
+    $("export").disabled=true;
+  }
+}
+function schedule() {
+  clearTimeout(timer);$("export").disabled=true;
+  timer=setTimeout(recompute,report&&report.edges>60000?120:45);
+}
+function switchPolicy(id) {
+  if (!(id in methods)) return;
+  policy=id;rowPage=0;updatePolicy();
+}
+function updatePolicy() {
+  data=report[policy];
+  byA=new Array(report.left.length);uses=new Int32Array(report.right.length);
+  for(const p of data.pairs){byA[p[0]]=p;uses[p[1]]++}
+  const n=report.left.length;
+  for(const btn of $("strategies").children) {
+    const key=btn.dataset.policy, r=report[key], missed=report.optimal.count-r.count;
+    const tag=r.reused ? "复用 "+r.reused+" 次" : missed>0 ? "少配 "+missed+" 帧" : r.count===0 ? "暂无配对" : r.count===n ? "全部独立" : "独立 "+r.distinct+" 帧";
+    const badge=r.reused||missed>0 ? "warn" : !r.count ? "idle" : "";
+    btn.setAttribute("aria-pressed",String(policy===key));
+    btn.innerHTML='<span class="title"><i class="radio"></i>'+methods[key]+'</span><span class="tag '+badge+'">'+tag+'</span>'+
+      '<span class="stats"><b>'+r.count+'</b><span class="slash">/</span><span class="den">'+n+'</span><span class="suffix"> 对</span></span>'+
+      '<span class="metric"><span class="mean">平均</span>偏差 <b>'+(r.count?fmt(r.mean)+" ms":"—")+'</b></span>';
+    btn.setAttribute("aria-label",methods[key]+"，"+r.count+" 对，独立 B 帧 "+r.distinct+"，"+tag+(r.count?"，平均绝对偏差 "+fmt(r.mean)+" 毫秒":""));
+  }
+  $("strategies").classList.toggle("big",n>999||Object.keys(methods).some(key=>report[key].mean>999));
+  draw();describe();showRows(true);
+}
+function describe() {
+  const n=report.left.length,o=report.optimal.count;
+  const g=report.greedy.count, r=report.nearest;
+  let title,body,action="",warn=false;
+  if (!data.count) {
+    title="当前窗口内没有候选对";warn=true;
+    body=sample==="offset"?"B 轨固定晚 3 ms。尝试将 B 轨偏移改为 −3 ms，让两轨对齐。":"请核实时间单位和两路起点，或尝试放宽容差。";
+  } else if(data.reused) {
+    warn=true;
+    const j=uses.findIndex(x=>x>1),kind=uses.reduce((v,x)=>v+Number(x>1),0);
+    title=kind===1?"B"+(j+1)+" 被使用了 "+uses[j]+" 次":kind+" 个 B 帧被重复使用";
+    body=data.count+" 条连线只对应 "+data.distinct+" 个独立 B 帧。要求一帧只用一次时，最多能配 "+o+" 对。";
+    action="optimal";
+  } else if(policy==="greedy" && g<o) {
+    title="先挑误差最小的帧，少配了 "+(o-g)+" 对";warn=true;
+    body="较早选中的帧占用了其他候选。当前配成 "+g+" 对，保持时间顺序也可以配成 "+o+" 对。";action="optimal";
+  } else if(policy==="optimal") {
+    title=o===n?"A 轨所有帧都有独立配对":o+" 对通过一对一匹配，"+(n-o)+" 个 A 帧未配对";
+    body=(o>g?"比贪心多配 "+(o-g)+" 对。":"")+"在配对数最多的保序方案中，绝对偏差总和最小，为 "+data.total_ns+" ns。";
+    if(r.reused) action="nearest";
+  } else {
+    title="共配对 "+data.count+" 帧，没有复用";
+    body=data.count===o?"本次配对数达到保序最优的数量。最大绝对偏差为 "+fmt(data.max)+" ms。":"保序最优可配 "+o+" 对，建议核查冲突。";
+    if(data.count!==o) action="optimal";
+  }
+  $("finding").classList.toggle("warn",warn);
+  $("finding").innerHTML='<svg class="ico"><use href="#i-'+(warn?"dot":"check")+'"/></svg><div><strong>'+title+'</strong><p>'+body+
+    (action?' <button data-show="'+action+'">查看'+methods[action]+' →</button>':"")+'</p></div>';
+}
+function pager(id,pages,index) {
+  const el=$(id);el.hidden=pages<=1;
+  el.querySelector("span").textContent=(index+1)+" / "+pages;
+  el.querySelector(".prev").disabled=index<=0;
+  el.querySelector(".next").disabled=index>=pages-1;
+}
+function lowerBound(list,twiceNs) {
+  let l=0,h=list.length;
+  while(l<h){const m=(l+h)>>1;if(2n*BigInt(list[m].ns)<twiceNs)l=m+1;else h=m}
+  return l;
+}
+function range(a,b) {return Array.from({length:Math.max(0,b-a)},(_,i)=>i+a)}
+function segment(width) {
+  const L=report.left,R=report.right,first=page*pageSize;
+  const count=Math.max(2,Math.min(12,Math.floor((width-40)/67)));
+  pageSize=count;pageMax=Math.ceil(L.length/count);
+  page=clamp(Math.floor(first/count),0,pageMax-1);pager("pages",pageMax,page);
+  const from=page*count,to=Math.min(L.length,from+count);
+  const a=range(from,to), chosen=new Set(a.map(i=>byA[i]?.[1]).filter(x=>x!=null));
+  const twiceOffset=2n*BigInt(Math.round(report.offset*1e6));
+  const boundary=i=>lowerBound(R,BigInt(L[i-1].ns)+BigInt(L[i].ns)-twiceOffset);
+  const lo=from===0?0:boundary(from);
+  const hi=to===L.length?R.length:boundary(to);
+  let partial=false;
+  if(hi-lo<=count)range(lo,hi).forEach(j=>chosen.add(j));
+  else {
+    partial=true;
+    for(let i=0;i<count;i++)chosen.add(lo+Math.round((hi-lo-1)*i/(count-1)));
+  }
+  const b=Array.from(chosen).sort((i,j)=>i-j);
+  $("axis-caption").textContent=(pageMax>1?"A"+(from+1)+"–A"+to+" · ":"")+"相对时间 ms"+(from>0||partial||pageMax>1?" · 局部视图":"")+(partial?" · B 轨抽样":"");
+  $("axis-caption").title="时间原点 "+report.origin_ns+" ns。B 轨已叠加偏移。"+(partial?"已保留当前页的匹配，其他帧抽样显示。":"");
+  return {a,b};
+}
+function layout(ids,points,start,end) {
+  if(!ids.length)return {pos:new Map(),cluster:false};
+  const gap=Math.min(49,(end-start)/Math.max(1,ids.length-1));
+  let cluster=false;
+  const xs=ids.map(i=>points(i));
+  for(let k=1;k<xs.length;k++) if(xs[k]-xs[k-1]<gap) {
+    cluster=true;xs[k]=xs[k-1]+gap;
+  }
+  xs[xs.length-1]=Math.min(xs[xs.length-1],end);
+  for(let k=xs.length-2;k>=0;k--)xs[k]=Math.min(xs[k],xs[k+1]-gap);
+  return {pos:new Map(ids.map((id,k)=>[id,xs[k]])),cluster};
+}
+function draw() {
+  if(!report||!$("diagram").clientWidth)return;
+  $("hint").hidden=true;
+  const host=$("diagram"),w=host.clientWidth,h=host.clientHeight;
+  const small=w<480;
+  const {a,b}=segment(w), L=report.left, R=report.right;
+  // Subtract before converting large nanosecond stamps to floating point. On
+  // late pages the first visible point can be months away from the origin.
+  const offset=BigInt(Math.round(report.offset*1e6));
+  const ns=(isA,id)=>BigInt((isA?L:R)[id].ns)+(isA?0n:offset);
+  const lo=b.length&&ns(false,b[0])<ns(true,a[0])?ns(false,b[0]):ns(true,a[0]);
+  const hi=b.length&&ns(false,b.at(-1))>ns(true,a.at(-1))?ns(false,b.at(-1)):ns(true,a.at(-1));
+  const origin=BigInt(report.origin_ns),delta=lo-origin;
+  const local=Math.abs(Number(delta))>100*Math.max(1,Number(hi-lo));
+  const base=local?lo:origin;
+  if(local)$("axis-caption").textContent+=" · 本段零点 "+lo+" ns";
+  const time=(isA,id)=>Number(ns(isA,id)-base)/1e6;
+  const vals=[...a.map(i=>time(true,i)),...b.map(j=>time(false,j))];
+  let t0=Math.min(...vals),t1=Math.max(...vals);
+  if(t0===t1){t0-=.5;t1+=.5}
+  const x0=small?48:66,x1=w-(small?28:42),y1=small?46:50,y2=h-(small?68:72);
+  const x=t=>x0+(t-t0)/(t1-t0)*(x1-x0);
+  const A=layout(a,i=>x(time(true,i)),x0,x1),B=layout(b,j=>x(time(false,j)),x0,x1);
+  const grid=Math.max(2,Math.floor((x1-x0)/(small?60:75)));
+  const raw=(t1-t0)/grid,unit=10**Math.floor(Math.log10(raw)),step=[1,2,2.5,5,10].find(v=>v*unit>=raw)*unit||raw;
+  let buf='<svg role="group" aria-label="A 轨到 B 轨配对，悬停或用 Tab 查看原始行号与偏差" viewBox="0 0 '+w+' '+h+'">';
+  const text=(px,y,s,cls="",anchor="middle")=>'<text x="'+px+'" y="'+y+'" class="'+cls+'" text-anchor="'+anchor+'">'+s+'</text>';
+  const line=(px,y,to,z,c,attrs="")=>'<line x1="'+px+'" y1="'+y+'" x2="'+to+'" y2="'+z+'" stroke="'+c+'" '+attrs+'/>';
+  const circle=(px,y,r,fill,attrs="")=>'<circle cx="'+px+'" cy="'+y+'" r="'+r+'" fill="'+fill+'" '+attrs+'/>';
+  const labelX=small?14:20;
+  let tickEnd=-Infinity;
+  for(let k=0;k<=grid+1;k++){
+    const t=(Math.ceil(t0/step-1e-8)+k)*step;if(t>t1+step*1e-6)break;
+    const px=x(t);
+    const tick=Math.abs(t)<1e-8?"0":step<.001||Math.abs(t)>=1e6?Number(t.toPrecision(5)).toString():fmt(t);
+    const d=tick.length*3.7;
+    buf+=line(px,y1-15,px,h-26,"#d8e5e4",'stroke-dasharray="3 4"');
+    if(px-d>tickEnd+5&&px+d<=w){buf+=text(px,h-7,tick);tickEnd=px+d}
+  }
+  buf+=line(x0-10,h-24,x1+10,h-24,"#d4dfdf");
+  for (const [name,y] of [["A",y1],["B",y2]]) {
+    buf+=line(x0-10,y,x1+10,y,"#b9cecb",'stroke-width="1.6"');
+    buf+='<rect x="'+(labelX-12)+'" y="'+(y-12)+'" width="24" height="24" rx="7" fill="#235052"/>'+text(labelX,y+5,name,"badge");
+  }
+  if(A.cluster||B.cluster) $("axis-caption").textContent+=" · 密集点已错开";
+  const focus=(from,to,tooltip)=>'<g class="focusable" tabindex="0" role="img" data-a="'+from+'" data-b="'+to+'" aria-label="'+tooltip.replaceAll("\n","，")+'" data-info="'+tooltip+'">';
+  let values=[];
+  for(const i of a) {
+    const pair=byA[i]; if(!pair)continue;
+    const [,j,error]=pair, p=A.pos.get(i),q=B.pos.get(j),hot=uses[j]>1;
+    const color=hot?"#d8612c":"#048275";
+    const path="M"+p+" "+y1+" C"+p+" "+(y1+(y2-y1)*.4)+" "+q+" "+(y2-(y2-y1)*.4)+" "+q+" "+y2;
+    const info="A"+(i+1)+" → B"+(j+1)+"　Δt "+signed(error)+" ms\n原始行号　"+L[i].line+" → "+R[j].line;
+    buf+=focus(i,j,info)+'<path class="link" d="'+path+'" stroke-width="2.6" stroke="'+color+'" fill="none"/><path d="'+path+'" stroke-width="14" stroke="transparent" fill="none"/></g>';
+    if(a.length<=(small?3:7))values.push([(p+q)/2,signed(error),hot]);
+  }
+  let previous=-Infinity;
+  for(const [px,delta,hot] of values.sort((a,b)=>a[0]-b[0])){
+    const label=delta+" ms",half=label.length*3.9+6,mid=(y1+y2)/2;
+    if(px-half<previous+3||px+half>w-4)continue;
+    previous=px+half;
+    buf+='<g pointer-events="none"><rect x="'+(px-half)+'" y="'+(mid-11)+'" width="'+(half*2)+'" height="22" rx="6" fill="'+(hot?"#fff1e5":"#e4f6f1")+'" stroke="'+(hot?"#ffd5bf":"#bce8de")+'"/>'+text(px,mid+4,label,hot?"alert bold":"bold")+"</g>";
+  }
+  const lastLabel=[-Infinity,-Infinity],lastTime=[-Infinity,-Infinity];
+  function node(isA,id) {
+    const point=(isA?L:R)[id],value=time(isA,id),y=isA?y1:y2;
+    const px=(isA?A:B).pos.get(id),orig=x(value);
+    const used=isA?(byA[id]?1:0):uses[id],hot=isA?(byA[id]&&uses[byA[id][1]]>1):used>1;
+    const color=hot?"#d8612c":used?"#007d6b":"#8fa3aa";
+    const label=(isA?"A":"B")+(id+1);
+    const tip=label+" · 文件第 "+point.line+" 行\n原始值 "+point.ns+" ns\n"+(local?"本段":"")+"相对时间 "+exact(value)+" ms"+(used?(isA?"":" · 使用 "+used+" 次"):" · 未配对");
+    let s=focus(isA?id:-1,isA?-1:id,tip);
+    if(Math.abs(px-orig)>1)s+=line(orig,y+(isA?11:-11),px,y,"#698083",'stroke-dasharray="2 2"')+circle(orig,y+(isA?11:-11),2,"#698083");
+    s+=circle(px,y,12,"transparent");
+    if(hot)s+=circle(px,y,12,"#ffe5d6");
+    s+=circle(px,y,7,"#fff",'stroke="'+color+'" stroke-width="2.2" class="pick"');
+    if(used)s+=circle(px,y,3.7,color);
+    const caption=label+(used>1?" ×"+used:""), track=Number(isA);
+    const half=caption.length*4,center=clamp(px,half,w-half);
+    if(center-half>=lastLabel[track]+2) {
+      s+=text(center,y+(isA?-18:24),caption,hot?"bold alert":used?"bold":"");
+      lastLabel[track]=center+half;
+      const ts=fmt(value)+" ms", dist=ts.length*3.7, tx=clamp(px,dist,w-dist);
+      if((isA?a:b).length<=(small?3:6)&&tx-dist>=lastTime[track]+4) {
+        s+=text(tx,y+(isA?-34:39),ts);
+        lastTime[track]=tx+dist;
+      }
+    }
+    return s+"</g>";
+  }
+  a.forEach(i=>buf+=node(true,i));b.forEach(j=>buf+=node(false,j));
+  if (!b.length) buf+=text((x0+x1)/2,y2+21,"本段无 B 帧");
+  host.innerHTML=buf+"</svg>";
+  drawCurve();
+}
+function drawCurve() {
+  const host=$("spark"),w=host.clientWidth,h=host.clientHeight,arr=report.curve;
+  if(!arr.length||!w||!h)return;
+  const low=arr[0][0],high=arr[arr.length-1][0];
+  const max=Math.max(1,...arr.map(v=>v[1]));
+  const l=String(max).length*7+11,r=w-11;
+  const x=t=>l+(t-low)/(high-low||1)*(r-l),y=n=>h-23-n/max*(h-36);
+  const pts=arr.map(([t,n])=>x(t)+","+y(n));
+  const txt=(a,b,t,anchor="end")=>'<text text-anchor="'+anchor+'" x="'+a+'" y="'+b+'">'+t+'</text>';
+  let s='<svg viewBox="0 0 '+w+' '+h+'" aria-label="容差毫秒与可配对数量的采样曲线">';
+  for(const v of [0,max])s+='<path d="M'+l+" "+y(v)+" H"+r+'" stroke="#e0e9e7"/>'+txt(l-6,y(v)+4,v);
+  s+=txt(l,h-4,fmt(low),"start")+txt(r+6,h-4,fmt(high)+" ms");
+  s+='<polygon fill="#e8f6f2" points="'+l+","+y(0)+" "+pts.join(" ")+" "+r+","+y(0)+'"/><polyline points="'+pts.join(" ")+'" fill="none" stroke="#008474" stroke-width="2"/>';
+  arr.forEach(([t,n])=>{
+    const active=t===report.tolerance;
+    s+='<g class="focusable" data-time="'+msStr(t)+'" data-count="'+n+'" tabindex="0" role="button" aria-label="容差 '+msStr(t)+' 毫秒，可配 '+n+' 对"><circle cx="'+x(t)+'" cy="'+y(n)+'" r="7" fill="transparent"/><circle class="pick" cx="'+x(t)+'" cy="'+y(n)+'" r="'+(active?5:2.3)+'" fill="'+(active?"#027566":"white")+'" stroke="#027566" stroke-width="1.6"/></g>';
+  });
+  host.innerHTML=s+"</svg>";
+  readCurve();
+}
+function readCurve(el){$("curve-readout").textContent=(el?fmt(+el.dataset.time):fmt(report.tolerance))+" ms · "+(el?el.dataset.count:report.optimal.count)+" 对"}
+function showRows(refresh=false) {
+  if(refresh){
+    rows=[];
+    if(filter==="right")uses.forEach((x,j)=>{if(!x)rows.push([-1,j,null])});
+    else report.left.forEach((_,i)=>{const p=byA[i];if(!p)rows.push([i,-1,null]);else if(filter==="all"||uses[p[1]]>1)rows.push(p)});
+    for(const btn of $("filters").children)btn.setAttribute("aria-pressed",String(btn.dataset.filter===filter));
+  }
+  const max=Math.max(1,Math.ceil(rows.length/tableSize));rowPage=clamp(rowPage,0,max-1);
+  pager("table-pages",max,rowPage);
+  $("row-note").textContent=methods[policy]+" · 共 "+rows.length+" 条 · 行号含表头与注释";
+  $("rows").innerHTML=rows.slice(rowPage*tableSize,(rowPage+1)*tableSize).map(([i,j,v])=>{
+    const a=report.left[i],b=report.right[j],unpaired=!a||!b,reused=uses[j]>1;
+    const status=unpaired?"未配对":reused?"复用 ×"+uses[j]:"已配对";
+    return '<tr>'+[a?.line??"—",a?.ns??"—",b?.line??"—",b?.ns??"—",v==null?"—":exact(v)].map(t=>"<td>"+t+"</td>").join("")+'<td><span class="tag '+(unpaired?"idle":reused?"warn":"")+'">'+status+"</span></td></tr>";
+  }).join("")||'<tr><td colspan="6">当前策略没有此类记录。</td></tr>';
+}
+function download(filename,content,type) {
+  const link=document.createElement("a");
+  const url=URL.createObjectURL(new Blob([content],{type}));
+  link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+function exportCsv() {
+  const lines=["policy,a_line,a_ns,b_line,b_ns,delta_ms,b_uses,status,tolerance_ms,b_offset_ms"];
+  const append=(i,j,v)=>{
+    const a=report.left[i],b=report.right[j];
+    lines.push([policy,a?.line,a?.ns,b?.line,b?.ns,v==null?"":exact(v),uses[j],
+      !a?"unused_b":!b?"unmatched_a":uses[j]>1?"reuse":"matched",msStr(report.tolerance),msStr(report.offset)].join(","));
+  };
+  report.left.forEach((_,i)=>{if(byA[i])append(...byA[i]);else append(i,-1,null)});
+  uses.forEach((n,j)=>{if(!n)append(-1,j,null)});
+  download("pairscope-"+policy+".csv","\ufeff"+lines.join("\r\n")+"\r\n","text/csv;charset=utf-8");
+}
+function popup(visible) {
+  $("exports").hidden=!visible;
+  $("export").setAttribute("aria-expanded",String(visible));
+}
+$("export").onclick=()=>popup($("exports").hidden);
+$("json").onclick=()=>{popup(false);if(!$("export").disabled)download("pairscope.json",JSON.stringify(report,null,2),"application/json")};
+$("csv").onclick=()=>{popup(false);if(!$("export").disabled)exportCsv()};
+document.addEventListener("click",e=>{if(!e.target.closest(".pop"))popup(false)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){popup(false);$("hint").hidden=true}});
+$("help").onclick=()=>$("manual").showModal();
+document.querySelectorAll(".close").forEach(btn=>btn.onclick=()=>btn.closest("dialog").close());
+let latestRead={left:0,right:0};
+function pending(key,reading) {
+  $(key).readOnly=reading;
+  $("apply").disabled=$("left").readOnly||$("right").readOnly;
+}
+$("import").onclick=()=>{
+  issue("import-error","");
+  const input=source||samples.reuse;
+  for(const key of ["left","right"]){
+    $(key).value=input[key];$(key+"-name").textContent="";latestRead[key]++;pending(key,false);
+  }
+  $("unit").value=input.unit;
+  $("start-tol").value=report?msStr(report.tolerance):input.tol;
+  $("importer").showModal();
+};
+document.querySelectorAll("[data-file]").forEach(btn=>{
+  const key=btn.dataset.file,field=$(key+"-file");
+  btn.onclick=()=>{field.value="";field.click()};
+  $(key).oninput=()=>{latestRead[key]++;$(key+"-name").textContent=""};
+  field.onchange=async()=>{
+    const f=field.files[0]; if(!f)return;
+    const seq=++latestRead[key];
+    pending(key,true);$(key).value="";$(key+"-name").textContent="读取中…";
+    try {
+      if(f.size>16*1024*1024)throw Error("文件超过 16 MB，请先只保留时间戳列。");
+      const s=await f.text();
+      if(seq!==latestRead[key])return;
+      if(s.includes("\0"))throw Error("请使用 UTF-8 文本文件。");
+      $(key).value=s;$(key+"-name").textContent=f.name;
+      issue("import-error","");
+    }catch(e){
+      if(seq===latestRead[key]){$(key+"-name").textContent="";issue("import-error","读取失败。"+e.message)}
+    }finally{if(seq===latestRead[key])pending(key,false)}
+  };
+});
+$("apply").onclick=()=>{
+  const input={left:$("left").value,right:$("right").value,unit:$("unit").value,tol:$("start-tol").value};
+  if(load("input",input)){issue("import-error","");$("importer").close()}
+};
+$("example").onchange=e=>load(e.target.value);
+$("strategies").onclick=e=>{const btn=e.target.closest("[data-policy]");if(btn)switchPolicy(btn.dataset.policy)};
+$("finding").onclick=e=>{const btn=e.target.closest("[data-show]");if(btn)switchPolicy(btn.dataset.show)};
+$("filters").onclick=e=>{const btn=e.target.closest("[data-filter]");if(btn){filter=btn.dataset.filter;rowPage=0;showRows(true)}};
+$("pages").onclick=e=>{const btn=e.target.closest("button");if(btn){page+=btn.classList.contains("next")?1:-1;draw()}};
+$("table-pages").onclick=e=>{const btn=e.target.closest("button");if(btn){rowPage+=btn.classList.contains("next")?1:-1;showRows()}};
+$("range").oninput=e=>{
+  const x=e.target, value=+x.value;
+  const resolution=Math.max(.000001,10**(Math.floor(Math.log10(+x.max))-2));
+  $("tol").value=msStr(Math.min(+x.max,Math.round(value/resolution)*resolution));
+  x.style.setProperty("--percent",100*value/x.max+"%");schedule();
+};
+$("tol").oninput=$("offset").oninput=schedule;
+$("range").onchange=$("tol").onchange=$("offset").onchange=recompute;
+function adjust(dir){$("offset").value=msStr(clamp((+$("offset").value||0)+dir*nudge,-bound,bound));recompute()}
+$("less").onclick=()=>adjust(-1);$("more").onclick=()=>adjust(1);
+$("reset").onclick=()=>{$("offset").value="0";$("tol").value=source.tol;recompute()};
+function activatePoint(e) {
+  const el=e.target.closest("[data-time]");
+  if(!el)return;
+  $("tol").value=el.dataset.time;
+  recompute();
+  if(e.type==="keydown")$("tol").focus();
+}
+$("spark").onclick=activatePoint;
+$("spark").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();activatePoint(e)}};
+for(const name of ["pointerover","focusin"])$("spark").addEventListener(name,e=>readCurve(e.target.closest("[data-time]")));
+for(const name of ["pointerleave","focusout"])$("spark").addEventListener(name,()=>readCurve());
+function unhighlight(){
+  $("hint").hidden=true;
+  $("diagram").querySelectorAll(".fade").forEach(el=>el.classList.remove("fade"));
+}
+function highlight(event) {
+  const el=event.target.closest("[data-info]");
+  if(!el){unhighlight();return}
+  const a=+el.dataset.a,b=+el.dataset.b;
+  const info=$("hint");info.textContent=el.dataset.info;info.hidden=false;
+  const outer=$("diagram").getBoundingClientRect(),rect=el.getBoundingClientRect();
+  const cx=(event.clientX||rect.left+rect.width/2)-outer.left,cy=(event.clientY||rect.top+rect.height/2)-outer.top;
+  info.style.left=clamp(cx-info.offsetWidth/2,0,outer.width-info.offsetWidth)+"px";
+  info.style.top=(cy>info.offsetHeight+14?cy-info.offsetHeight-12:cy+16)+"px";
+  const targetB=b>=0?b:byA[a]?.[1];
+  $("diagram").querySelectorAll("[data-info]").forEach(node=>{
+    const nodeA=+node.dataset.a,nodeB=+node.dataset.b;
+    const related=(a>=0&&nodeA===a)||(targetB!=null&&(nodeB===targetB||byA[nodeA]?.[1]===targetB));
+    node.classList.toggle("fade",!related);
+  });
+}
+$("diagram").onpointermove=$("diagram").onpointerdown=highlight;
+$("diagram").addEventListener("focusin",highlight);
+$("diagram").onpointerleave=unhighlight;
+$("diagram").addEventListener("focusout",unhighlight);
+document.addEventListener("pointerdown",e=>{if(!e.target.closest("#diagram"))unhighlight()});
+if(window.ResizeObserver)new ResizeObserver(()=>draw()).observe($("diagram"));
+else window.addEventListener("resize",draw);
+load("reuse");
+})();
+
