@@ -1,0 +1,98 @@
+# PairScope · 两路时间戳，一帧用几次？
+
+**面向有序事件流的一对一配对及可核验的数量上界。** 在 MoonBit 中直接传入纳秒数组，或直接导入两份时间戳文件，用离线页面逐行复盘。适用于共用时基或已知固定偏移的两路采样。
+
+## 四个数字就能复现
+
+相机 A 在 0、4 ms 曝光。深度流 B 在 3、7 ms 采样。容差取 ±4 ms。你想给每张图分配一个独立的深度帧。
+
+| 方法 | A 的第 1 帧 | A 的第 2 帧 | 不同的 B 帧 |
+|---|---|---|---:|
+| 每行独立找最近的帧 | 0 → 3 | 4 → 3 | 1 |
+| 全局误差从小到大，使用过的帧退出 | 无 | 4 → 3 | 1 |
+| 保序一对一，先最多再最小总偏差 | 0 → 3 | 4 → 7 | 2 |
+
+第一行显示命中率 100%。第二行误差很低，却丢了一个本来能配上的样本。第三行能配齐，代价是平均偏差上升到 3 ms。将容差收紧到 3 ms 仍保留两对，再少 1 ns 就只剩一对。**能不能接受 3 ms 由应用决定。**
+
+![离线工作台 · 橙色连线表示两个 A 帧选中了同一条 B 记录](docs/workbench.png)
+
+## 先跑一次
+
+使用 [MoonBit 官方工具链](https://www.moonbitlang.com/download)，浏览器和批处理入口另需 Node.js 20+。代码不依赖第三方 npm 包。以下命令均在仓库根目录运行。
+
+```sh
+moon check --target js,wasm-gc,wasm --deny-warn
+moon test --target js,wasm-gc,wasm
+moon run cmd/example --target wasm-gc
+node tools/build.mjs
+node tools/offline.mjs
+```
+
+MoonBit 示例依次打印两次右侧索引 0、保序索引 0 → 0 与 1 → 1，以及最小窗口 3000000 ns。最后两条命令把同一个引擎编译成 JS，生成可双击打开的 **`dist/PairScope.html`**。支持离线使用，页面不向服务器传输文件。也可以直接打开构建后的 `web/index.html`。
+
+- 先选“独立最近邻”，看两条橙线汇合。切换“保序最优”，点击最小容差按钮，再向左降低容差。
+- 选“固定时差”，把 B 轨偏移设为 −3 ms。示例中 B 晚到的 3 ms 被抵消，两路重新匹配。
+- 导入自己的两份文件后，可按原始行号查看匹配、无候选和候选冲突，导出当前策略 CSV 或完整 JSON。源时间戳在报告中仍可见，转发前请检查。
+
+## 从 MoonBit 使用
+
+当前源码的本地模块标识为 `pairscope/audit`。在同一模块的其他包里按 [示例清单](cmd/example/moon.pkg) 导入根包并起别名 `@align`。下列调用置于可以处理 `AuditError` 的函数内，完整的错误处理见 [可运行示例](cmd/example/main.mbt)。
+
+```moonbit
+let stream = @align.Series::from_ns([0L, 4000000L], [3000000L, 7000000L])
+let count = stream.count_within(4000000L, 0L) // 2
+let window = stream.tolerance_for(2, 0L) // Some(3000000L)
+let report = stream.compare(4000000L, 0L)
+let first = report.optimal[0] // a = 0, b = 0, residual = 3000000L
+```
+
+| 任务 | 入口 | 结果 |
+|---|---|---|
+| 只算能配多少对 | `Series::count_within` | 一次顺序扫描，常量额外空间 |
+| 给定目标对数反求最小容差 | `Series::tolerance_for` | 精确到纳秒，超过一天仍不可达返回 `None` |
+| 查看三种配对、曲线和数量证明 | `Series::compare` | 强类型 `Report` 含配对、误差、最小容差和证书 |
+| 从首列文本读取 | `audit(a, b, unit, tolerance_ms, offset_ms)` | 保留真实文件行号，失败抛出 `AuditError` |
+| 跨语言传输 | `analyze` | JSON 字符串。失败时包含 `error` |
+
+**除文本入口外所有时间参数与残差均为 Int64 纳秒。** 在内存入口，样本位置从 0 开始，行号从 1 开始。重复时间戳保留为不同样本。公开类型和方法见 [接口清单](pkg.generated.mbti)。
+
+## 批处理与离线核验
+
+```sh
+node bin/pairscope.mjs examples/rgb.csv examples/depth.csv
+node bin/pairscope.mjs examples/rgb.csv examples/depth.csv --unit ms --tolerance 4 --offset 0 --format csv
+node bin/pairscope.mjs examples/rgb.csv examples/depth.csv --format json | node qa/verify.mjs -
+```
+
+`--fail-on-reuse` 在最近邻发生复用时返回 1 并照常输出，输入或运行错误返回 2。CLI 的 CSV 同时列出三个策略。若表格软件将大整数转成浮点数，请将 `a_ns` 和 `b_ns` 按文本导入。
+
+`node qa/verify.mjs report.json` **无需编译器和配对引擎**。它用报告中的原始时间戳和窗口验证保序可行解，再独立核对一个等大的候选图顶点覆盖。一个给出可达到的下界，另一个给出无法超过的上界。由此可以证明最大对数。误差最小性由另外的穷举和动态规划测试检查。详见 [算法和证据边界](docs/algorithm.md)。
+
+## 输入约定和边界
+
+- UTF-8，两路各一份。可以是每行一个数，或逗号分隔文本的首列。可选首行字段名 `timestamp`、`t`、`time` 或 `stamp`。忽略空行及 `#` 注释行。只读取首列，支持首列简单双引号，不支持跨行 CSV 字段或科学记数法。
+- 两路使用共同单位 `s`、`ms`、`us` 或 `ns`。文本接口和界面的容差与偏移统一用十进制毫秒。每个原始时间戳在 0 到 9×10¹⁸ ns 之间。最多精确到整纳秒，拒绝倒序。回拨前后应分段处理。
+- 候选条件为 `abs(B + offset − A) ≤ tolerance`，包含边界。容差及偏移绝对值均不超过一天，容差非负。每路最多 50,000 条。完整报告超过 500,000 条候选边会拒绝计算，密集数据仍可调用只计数和反求容差接口。大输入会短暂占用浏览器主线程。
+- 适用于双相机采样、带独立触发的测试台记录，以及去除重传后两端同类事件的离线复核。先按设备、会话、事件类型分组。允许复用的低频观测可能更适合独立最近邻。时间接近无法证明内容相同、因果关系或真实同步，不估计未知漂移。
+
+## 独立复现
+
+```sh
+moon fmt --check
+moon coverage analyze -p pairscope/audit
+node qa/oracle.mjs --cases 5000 --seed 0xab1234
+node qa/verify.mjs --self-test
+node qa/cli.mjs
+node bench/scale.mjs
+```
+
+[纯 MoonBit 穷举](exhaustive_test.mbt) 直接枚举小样本中所有合法递增方案。JS 侧使用独立的稠密动态规划、暴力枚举、边界测试和证书篡改测试。持续集成配置见 [check.yml](.github/workflows/check.yml)。[开发与回归记录](docs/validation.md) 说明每轮发现的问题以及如何复现。
+
+在 [公开的 792 行 RGB-D 关联表](bench/README.md) 上，20 ms 窗口下最近邻命中 792 行，只用到 789 个不同的深度帧。贪心和保序最优均得到 792 对。**额外人为将深度时间提前 2 ms** 后，分别得到 781 和 792 对。这份表已经预关联，只适合比较给定时间序列上的算法行为。
+
+## 定位、来源和许可
+
+[moonbit-robot-vision-formats 0.3.1](https://mooncakes.io/docs/ppyj663/moonbit-robot-vision-formats) 为机器人视觉提供多种格式桥接，其[注释同步逻辑](https://assets.mooncakes.io/assets/ppyj663/moonbit-robot-vision-formats%400.3.1/annotation_sync.mbt.html) 可逐个锚点查最近帧。PairScope 聚焦跨格式的全局独占分配，支持反查达到指定数量的最小容差、解释缺失原因和独立验证最大数量。两者可串联使用。
+
+原创实现，采用 [MIT](LICENSE)。AI 编程工具参与方案设计、实现、测试、界面与文档。参考范围、外部数据和编译产物许可见 [来源说明](docs/sources.md)。
+

@@ -247,5 +247,10 @@ dialog .head .close{padding:6px}
 .strategies.big .stats{grid-column:1/-1}
 .strategies.big button{gap:4px}
 @media(max-width:735px){.strategies.big .stats b{font-size:16px}.strategies.big .stats .den,.strategies.big .stats .suffix,.strategies.big .stats .slash{display:none}}
+@media(max-width:389px){
+ #export{white-space:nowrap;gap:5px;padding-inline:9px;font-size:13px}
+ #export .small{display:none}
+ .tablebox td .tag{font-size:10px;white-space:nowrap;padding-inline:3px}
+}
 
 
