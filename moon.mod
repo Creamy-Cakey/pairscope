@@ -9,4 +9,3 @@ license = "MIT"
 description = "Auditable one-to-one alignment of ordered timestamp streams"
 
 keywords = [ "time-series", "alignment", "robotics", "audit" ]
-

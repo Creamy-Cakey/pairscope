@@ -1,9 +1,1 @@
-options(
-  link: {
-    "js": {
-      "exports": ["analyze"],
-      "format": "cjs",
-    },
-  },
-)
-
+// No dependencies beyond the standard library.
