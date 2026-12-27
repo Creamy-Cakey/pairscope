@@ -164,6 +164,10 @@ function sample(label,a,right,t,shift=0n,unit='ns') {
     }
     const optimum=auditPairs(got.optimal,'optimal',a,b,t)
     assert.deepEqual(optimum,dense(a,b,t),'optimal [count, cost_ns]')
+    const tight=BigInt(got.tight_ns)
+    assert(tight>=0n && tight<=t && Math.round(got.tight_ms*1e6)===Number(tight))
+    assert.equal(dense(a,b,tight)[0],optimum[0],'tight tolerance must retain optimal count')
+    if(tight>0n) assert(dense(a,b,tight-1n)[0]<optimum[0],'threshold is minimal to 1 ns')
     if (a.length+b.length<=12) {
       assert.deepEqual(optimum,brute(a,b,t),'exhaustive [count, cost_ns]')
       counts.bruteAgainstEngine++

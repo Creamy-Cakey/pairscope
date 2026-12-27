@@ -61,6 +61,8 @@ pub fn Report::json(self : Report) -> Json {
     "offset": Json(ms(self.offset)),
     "origin_ns": Json(zero.to_string()),
     "edges": Json(self.candidates),
+    "tight_ms": Json(ms(self.tight_ns)),
+    "tight_ns": Json(self.tight_ns.to_string()),
     "left": stamps_json(self.left, zero, 0L),
     "right": stamps_json(self.right, zero, self.offset),
     "nearest": metrics(self.nearest, w),

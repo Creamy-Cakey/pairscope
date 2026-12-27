@@ -15,6 +15,7 @@ pub struct Report {
   offset : Int64
   tolerance : Int64
   candidates : Int32
+  tight_ns : Int64
   nearest : Array[Pair]
   greedy : Array[Pair]
   optimal : Array[Pair]
@@ -194,6 +195,32 @@ fn capacity(
 }
 
 ///|
+/// Smallest integer tolerance preserving the maximum count. The identities
+/// of the selected pairs and their total cost can change at the threshold.
+fn tight_limit(
+  a : Array[Stamp],
+  b : Array[Stamp],
+  t : Int64,
+  offset : Int64,
+  count : Int32,
+) -> Int64 {
+  if count == 0 {
+    return 0L
+  }
+  let mut lo = 0L
+  let mut hi = t
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2L
+    if capacity(a, b, mid, offset) >= count {
+      hi = mid
+    } else {
+      lo = mid + 1L
+    }
+  }
+  lo
+}
+
+///|
 fn sweep(
   a : Array[Stamp],
   b : Array[Stamp],
@@ -241,6 +268,7 @@ pub fn audit(
     tolerance,
     offset,
     candidates: edges.length(),
+    tight_ns: tight_limit(left, right, tolerance, offset, optimal.length()),
     nearest,
     greedy,
     optimal,
