@@ -1,0 +1,249 @@
+///|
+/// Each end is a zero-based sample index. Positive residual means a late B.
+#derive(Debug, Eq)
+pub struct Pair {
+  a : Int32
+  b : Int32
+  residual : Int64
+}
+
+///|
+/// Curves are in integer nanoseconds here. The JSON adapter exposes milliseconds.
+pub struct Report {
+  left : Array[Stamp]
+  right : Array[Stamp]
+  offset : Int64
+  tolerance : Int64
+  candidates : Int32
+  nearest : Array[Pair]
+  greedy : Array[Pair]
+  optimal : Array[Pair]
+  curve : Array[(Int64, Int32)]
+}
+
+///|
+/// Produce a sparse feasibility graph. Within each row, visit column indices
+/// in descending order. This is what makes in-place Fenwick updates safe.
+fn candidates(
+  xs : Array[Stamp],
+  ys : Array[Stamp],
+  limit : Int64,
+  offset : Int64,
+  nearest : Array[Pair],
+) -> Array[Pair] raise AuditError {
+  let edges = []
+  let mut lo = 0
+  let mut hi = 0
+  for i, x in xs {
+    let base = x.ns - offset
+    while lo < ys.length() && ys[lo].ns < base - limit {
+      lo += 1
+    }
+    if hi < lo {
+      hi = lo
+    }
+    while hi < ys.length() && ys[hi].ns <= base + limit {
+      hi += 1
+    }
+    if edges.length() + (hi - lo) > MAX_EDGES {
+      raise Invalid(
+        "候选配对超过 500000 条。请缩小容差，或按采集片段分别检查。",
+      )
+    }
+    if hi == lo {
+      continue
+    }
+    let mut best = edges.length()
+    for j = hi - 1; j >= lo; j = j - 1 {
+      let p : Pair = { a: i, b: j, residual: ys[j].ns - base, }
+      edges.push(p)
+      // Equal residuals go to the earlier source row.
+      if p.residual.abs() <= edges[best].residual.abs() {
+        best = edges.length() - 1
+      }
+    }
+    nearest.push(edges[best])
+  }
+  edges
+}
+
+///|
+/// Error-priority assignment. Deliberately permits crossings, unlike optimal.
+/// Mutates the edges array, so call only after the ordered pass.
+fn cheapest_first(edges : Array[Pair], n : Int32, m : Int32) -> Array[Pair] {
+  edges.sort_by(fn(x, y) {
+    let d = x.residual.abs().compare(y.residual.abs())
+    if d != 0 {
+      d
+    } else if x.a != y.a {
+      x.a - y.a
+    } else {
+      x.b - y.b
+    }
+  })
+  let a = Array::make(n, false)
+  let b = Array::make(m, false)
+  let out = []
+  for p in edges {
+    if !a[p.a] && !b[p.b] {
+      a[p.a] = true
+      b[p.b] = true
+      out.push(p)
+    }
+  }
+  out.sort_by(fn(x, y) { x.a - y.a })
+  out
+}
+
+///|
+priv struct Chain {
+  count : Int32
+  cost : Int64
+  prev : Int32
+}
+
+///|
+/// Path index zero denotes the empty chain. Resolve remaining ties by first
+/// visitation, which makes runs deterministic without claiming uniqueness.
+fn better(paths : Array[Chain], x : Int32, y : Int32) -> Int32 {
+  let a = paths[x]
+  let b = paths[y]
+  if a.count != b.count {
+    if a.count > b.count {
+      x
+    } else {
+      y
+    }
+  } else if a.cost != b.cost {
+    if a.cost < b.cost {
+      x
+    } else {
+      y
+    }
+  } else if x < y {
+    x
+  } else {
+    y
+  }
+}
+
+///|
+/// Longest increasing chain in the sparse candidate graph, with minimum
+/// accumulated L1 distance as secondary criterion. A prefix query for j
+/// reads only columns < j. Later writes of the same row are all to the left.
+fn ordered(edges : Array[Pair], width : Int32) -> Array[Pair] {
+  let paths : Array[Chain] = [{ count: 0, cost: 0L, prev: 0, }]
+  let tree = Array::make(width + 1, 0)
+  let mut winner = 0
+  for e in edges {
+    let mut parent = 0
+    let mut k = e.b
+    while k > 0 {
+      parent = better(paths, parent, tree[k])
+      k -= k & -k
+    }
+    let prev = paths[parent]
+    let id = paths.length()
+    paths.push({
+      count: prev.count + 1,
+      cost: prev.cost + e.residual.abs(),
+      prev: parent,
+    })
+    winner = better(paths, winner, id)
+    k = e.b + 1
+    while k <= width {
+      tree[k] = better(paths, tree[k], id)
+      k += k & -k
+    }
+  }
+  let out = []
+  while winner != 0 {
+    out.push(edges[winner - 1])
+    winner = paths[winner].prev
+  }
+  out.rev_in_place()
+  out
+}
+
+///|
+/// For cardinality alone, pair the earliest feasible heads. An earlier
+/// infeasible head cannot meet any later opposite record. Exchange the first
+/// edge of an optimal chain for feasible heads without shortening the tail.
+fn capacity(
+  a : Array[Stamp],
+  b : Array[Stamp],
+  t : Int64,
+  offset : Int64,
+) -> Int32 {
+  let mut i = 0
+  let mut j = 0
+  let mut count = 0
+  while i < a.length() && j < b.length() {
+    let d = b[j].ns + offset - a[i].ns
+    if d < -t {
+      j += 1
+    } else if d > t {
+      i += 1
+    } else {
+      i += 1
+      j += 1
+      count += 1
+    }
+  }
+  count
+}
+
+///|
+fn sweep(
+  a : Array[Stamp],
+  b : Array[Stamp],
+  t : Int64,
+  offset : Int64,
+) -> Array[(Int64, Int32)] {
+  let end = if t == 0L { 1000000L } else { (2L * t).min(MAX_WINDOW) }
+  let out = []
+  let mut last = -1L
+  for k in 0..<17 {
+    let value = end * k.to_int64() / 16L
+    if value == last {
+      continue
+    }
+    if last < t && t < value {
+      out.push((t, capacity(a, b, t, offset)))
+    }
+    out.push((value, capacity(a, b, value, offset)))
+    last = value
+  }
+  out
+}
+
+///|
+/// Compare three assignments on the same inclusive tolerance window.
+/// The last two arguments are decimal milliseconds independent of input unit.
+pub fn audit(
+  left_text : String,
+  right_text : String,
+  unit : String,
+  tolerance_ms : String,
+  offset_ms : String,
+) -> Report raise AuditError {
+  let tolerance = window_value(tolerance_ms, false)
+  let offset = window_value(offset_ms, true)
+  let left = parse_stream(left_text, unit, "左轨")
+  let right = parse_stream(right_text, unit, "右轨")
+  let nearest = []
+  let edges = candidates(left, right, tolerance, offset, nearest)
+  let optimal = ordered(edges, right.length())
+  let greedy = cheapest_first(edges, left.length(), right.length())
+  {
+    left,
+    right,
+    tolerance,
+    offset,
+    candidates: edges.length(),
+    nearest,
+    greedy,
+    optimal,
+    curve: sweep(left, right, tolerance, offset),
+  }
+}
