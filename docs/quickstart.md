@@ -2,7 +2,9 @@
 
 PairScope is a MoonBit library for aligning two sorted timestamp streams with a known clock offset. It maximizes the number of disjoint, order-preserving pairs, then minimizes the sum of absolute time differences. It also checks whether the selected rows are forced across all optima. It cannot infer physical synchronization or clock drift.
 
-The examples below use the **0.3.0 source tree**. The published 0.1.0 package predates these diagnostics.
+The examples below use the **0.4.0 source tree**. The published 0.1.0 package predates these diagnostics.
+
+Try [event scoring](https://creamy-cakey.github.io/pairscope/#swing) or [download the offline kit](https://creamy-cakey.github.io/pairscope/PairScope-kit.zip). Open `index.html` from the extracted folder. For [multi-session swing evaluation](../integrations/swings/README.md), run `python3 integrations/swings/score.py` there with Python 3.9+ and Node.js 20+. The [event guide](events.md) explains scoring, batching, and the difference between an empty recording and missing data.
 
 ## Try an ambiguous trigger
 

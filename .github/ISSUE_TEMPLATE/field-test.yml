@@ -1,0 +1,39 @@
+name: "Field feedback · 使用反馈"
+description: "Tell us where PairScope helped or failed. 欢迎反馈具体问题，请勿上传原始数据。"
+title: "[Trial] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Please leave out files, raw data, personal details and private project names. A short note in English or Chinese is enough.
+        这是公开讨论。请勿附原始记录、文件、个人信息或非公开项目名称。一两句话就够了。
+  - type: dropdown
+    id: scope
+    attributes:
+      label: "What did you try? · 试到了哪一步？"
+      options:
+        - "I could not get started · 无法开始"
+        - "Built-in examples only · 只运行了示例"
+        - "My own inputs · 用自己的记录试过"
+        - "Connected to another workflow · 已接入其他流程"
+    validations:
+      required: true
+  - type: input
+    id: entry
+    attributes:
+      label: "Entry point and version · 使用入口及版本"
+      placeholder: "Web 0.4.0 / offline kit / CLI / MoonBit"
+  - type: textarea
+    id: observation
+    attributes:
+      label: "What happened? · 你想完成什么，实际结果怎样？"
+      description: "A blocker, surprising match or change to your workflow. 欢迎描述卡住的步骤、意外配对或流程变化。"
+    validations:
+      required: true
+  - type: checkboxes
+    id: permission
+    attributes:
+      label: "Optional · 可选"
+      options:
+        - label: "The maintainers may include an anonymous summary in project reports. 允许在项目报告中匿名概述这次反馈。"
+          required: false

@@ -2,7 +2,20 @@
 
 用 MoonBit 为两路有序时间戳做一对一配对。给定容差，先尽量多配，再让总绝对时差最小。**当好几种配法同样好时，指出哪些帧始终配在一起，哪些需要回看原始数据。** 支持有共同时间基准或已知固定偏移的采样。
 
-[English quick start](docs/quickstart.md) · [真实轨迹复核](bench/field/README.md) · [下游项目接入](docs/consumer.md) · [算法推导](docs/algorithm.md) · [验证记录](docs/validation.md)
+**[在线评估事件](https://creamy-cakey.github.io/pairscope/#zh) · [双流配对工作台](https://creamy-cakey.github.io/pairscope/PairScope.html) · [下载离线包](https://creamy-cakey.github.io/pairscope/PairScope-kit.zip) · [English quick start](docs/quickstart.md)**
+
+页面打开就能试，不用注册。计算在浏览器本地完成。想比较检测器、核对人工标注或接入数据流水线，可直接从下面任一行开始。
+
+| 要解决的问题 | 可复查的结果 | 证据来源 |
+|---|---|---|
+| [挥杆漏检还是抢错了标注？](integrations/swings/README.md) | 先选最近的一对会漏掉一次。分场次、分有效观测段比较两套检测结果 | 合成回归样例，含 Python 接口 |
+| [同一次 P 波到时能得两分吗？](bench/events/README.md) | ±500 ms 时混合台站得到 98 对，30 对跨台站或通道。分组重算得到 91 对 | 公开标注和拾取结果 |
+| [标注员是否认出了同一次变化？](bench/changes/README.md) | 容差为 5 个采样点时，37 条实际序列的 370 组比较中有 11 组存在等优配法 | TCPD 人工标注，另列 5 条质控序列 |
+| [哪些 RGB-D 帧可以自动导出？](integrations/moonbit/README.md) | 通过 MoonBit 视觉格式库读写 CSV。4 对中有 3 对必选，剩下 1 对留给人工复核 | 已发布第三方库与合成输入联调 |
+
+以上实验由项目维护方运行。欢迎[反馈实际使用中遇到的问题](https://github.com/Creamy-Cakey/pairscope/issues/new?template=field-test.yml)，请勿附原始文件。反馈是公开的。
+
+[事件计分与批量输入](docs/events.md) · [真实轨迹复核](bench/field/README.md) · [下游项目接入](docs/consumer.md) · [算法推导](docs/algorithm.md) · [验证记录](docs/validation.md)
 
 ### 一个真实问题
 
@@ -12,7 +25,9 @@
 
 ### 一分钟体验
 
-**免安装体验**　登录 GitHub，打开 [PairScope checks](https://github.com/Creamy-Cakey/pairscope/actions/workflows/check.yml)，选择 main 分支最近一次成功的运行，在 Artifacts 下下载 `PairScope-offline`。解压后双击 `PairScope.html`。如果构建产物已过期，可以按下方命令重新生成。
+**事件评估**　打开[挥杆示例](https://creamy-cakey.github.io/pairscope/#zh)。把容差从 1,400 ms 改成 1,200 ms，命中从 3 次降到 2 次。再换成地震到时，收紧容差，看原来争用一条标注的两次检测如何同时落到窗口外。
+
+**双流配对**　进入[工作台](https://creamy-cakey.github.io/pairscope/PairScope.html)，或解压离线包后打开 `PairScope.html`。离线事件评估入口为 `index.html`。
 
 1. **示例 05 · 两个最优解**　第二次触发发生在 10 ms。9 ms 和 11 ms 的图都能配，且不影响首尾两帧。切换紫色按钮，观察中间连线改向，总时差保持 1 ms。
 2. **示例 04 · 高频采样**　保持 3 ms 的原容差，恢复全部 10,000 对。返回摘要，再用最小容差比较三种策略。
@@ -20,7 +35,7 @@
 
 ![同一份记录的两种配法。中间可换，首尾必选](docs/choices.png)
 
-**版本**　上述功能以 GitHub 主分支 0.3.0 源码为准。Mooncakes 已发布的 0.1.0 不含摘要、精确裁剪和等优分析。复现时请从本仓库构建。
+**版本**　上述功能以 GitHub 主分支 0.4.0 源码为准。Mooncakes 已发布的 0.1.0 不含摘要、精确裁剪、等优分析和事件计分。复现时请从本仓库构建或使用离线包。
 
 ## 四个数字就能复现
 
@@ -144,6 +159,10 @@ node qa/verify.mjs --self-test
 node qa/verify-summary.mjs --self-test
 node qa/summary.mjs
 node qa/cli.mjs
+node qa/events.mjs
+python3 -B integrations/swings/test_score.py
+python3 -B bench/events/check.py
+python3 -B tools/trial.py
 node bench/scale.mjs
 node bench/dense.mjs
 node bench/exact.mjs

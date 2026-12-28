@@ -34,6 +34,10 @@ nav{min-height:67px;gap:22px}
 .local{gap:6px;font-size:12px;color:var(--mute)}
 .local .ico{width:15px;color:#488478}
 nav .quiet{color:#354f55}
+@media(max-width:420px){
+ nav:has(#events-link:not([hidden])){flex-wrap:wrap;padding-block:11px}
+ #events-link{order:5;flex:0 0 100%;line-height:1.5}
+}
 .pop,.select,.body-plot{position:relative}
 #exports{position:absolute;right:0;top:calc(100% + 7px);background:var(--paper);box-shadow:0 6px 20px #123c3a18;border:1px solid var(--line);padding:5px;border-radius:9px;width:208px;z-index:4}
 #exports button{display:flex;justify-content:space-between;padding:11px;width:100%;font-weight:500}

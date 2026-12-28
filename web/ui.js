@@ -731,6 +731,10 @@ if(window.ResizeObserver){
   observer.observe($("diagram"));observer.observe($("spark"));
 }
 else window.addEventListener("resize",draw);
+if(location.protocol==="https:" || location.protocol==="http:"){
+  $("events-link").hidden=false;
+  $("events-link").href=location.pathname.endsWith("/web/index.html")?"events.html#zh":"index.html#zh";
+}
 load("reuse");
 })();
 

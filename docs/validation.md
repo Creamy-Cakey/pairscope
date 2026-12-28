@@ -12,6 +12,10 @@
 | 极密数据 | 500,000 个候选仍有明细，500,001 个候选时严格模式拒绝，自动模式得到 501 对及 0 ns 阈值。独立小矩阵动态规划与复制样本对照。 | `node qa/summary.mjs`、`node bench/scale.mjs` |
 | 摘要核验 | 给定原始输入，从两轨末端重新计算。自检接受 3 份有效摘要，拒绝 9 份篡改摘要及 3 份异常输入。 | `node qa/verify-summary.mjs --self-test` |
 | 批处理 | 14 项进程级测试覆盖退出码、负偏移、原始行、UTF-8、文件大小、长输出、超限、歧义拦截、核验与恢复明细。 | `node qa/cli.mjs` |
+| 事件计分 | 独立穷举 512 组小输入。验证空列表、行号、争用、分位数、计分单位和损坏的 UTF-8。 | `node qa/events.mjs` |
+| 跨段误配 | 在一段观测末尾放置标注，下一段开头放置检测。即使时间接近，也应分别计为漏报和多报。 | `python3 -B integrations/swings/test_score.py` |
+| 应用复算 | [P 波到时](../bench/events/README.md)按台站通道复核，[变点标注](../bench/changes/README.md)交换左右顺序，独立动态规划逐对核对。 | 两份说明分别给出下载和本地复现方法。 |
+| 第三方库兼容 | 独立客户端通过已发布的视觉库读写、回读两份 CSV，只导出必选行。 | [复现步骤](../integrations/moonbit/README.md) |
 | 独立使用 | 将本地打包文件解至隔离目录，另建 MoonBit 客户项目，只导出每个最优解都出现的载荷对。 | `moon package` 后运行 `python qa/consumer.py` |
 | 轨迹基准 | 两组分别记录的估计轨迹与参考轨迹，在 16 个常规窗口和两个压力窗口下与外部实现核对。 | [pandas 与 SciPy 复核](../bench/field/README.md) |
 | 公开样本 | 核对固定修订的外部数据，原表六档窗口与人为 −2 ms 实验分列。 | [复现实验](../bench/README.md) |
@@ -52,6 +56,8 @@
 ## 离线浏览器测试
 
 可选测试依赖 Playwright 与 Chromium，应用本身无需这些依赖。运行 `node tools/offline.mjs` 后执行 `node qa/browser.cjs`。使用已安装的 Edge 可将 `PAIRSCOPE_BROWSER` 设为 `msedge`。脚本在离线环境打开单文件，检查 320 到 1366 像素共 9 种宽度、后台计算取消、5 万行预览、摘要导出、逐行恢复、原始行定位、保持原容差的配对、可替换筛选和整套方案切换。完整报告和精确报告下载后须通过严格验证。通过 `PAIRSCOPE_SHOTS` 指定截图输出目录。
+
+在构建双页面后运行 `python3 -B tools/trial.py`，仅打包白名单中的文件，解压到新目录验证两个命令行入口与跨场次样例。执行 `node qa/trial.cjs` 测试事件页的中英文、7 种宽度、导入、导出、后台计算和示例切换。也可将 `dist/site` 作为根目录在本机提供静态服务，并给测试传入以斜杠结尾的本地地址，额外核对离线包入口与工作台往返导航。
 
 ## 手工界面复核
 

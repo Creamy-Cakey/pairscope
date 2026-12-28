@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src blob:; img-src data:; form-action 'none'; base-uri 'none'">
+<title>PairScope · Event scoring</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="events.css">
+<script defer src="engine.js"></script>
+<script defer src="events.js"></script>
+</head>
+<body>
+<header><nav class="wrap">
+  <strong><svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#006b5c"/><path d="M9 10h18M9 26h18" stroke="#9bf5d6" stroke-width="2.25" stroke-linecap="round"/><g fill="white"><path d="m9 10 8 16m2-16 8 16" stroke="white" stroke-width="2.2"/><circle cx="9" cy="10" r="3"/><circle cx="19" cy="10" r="3"/><circle cx="17" cy="26" r="3"/><circle cx="27" cy="26" r="3"/></g></svg>PairScope</strong>
+  <a id="old" href="PairScope.html" data-en="Frame alignment ↗" data-zh="双流配对工作台 ↗"></a>
+  <button id="lang" type="button">中文</button>
+  <a id="kit" class="solid" href="PairScope-kit.zip" download data-en="↓ Offline kit" data-zh="↓ 离线工具包"></a>
+</nav></header>
+<main class="wrap">
+<div class="intro"><h1 data-en="Which detections count?" data-zh="哪些检测算命中？"></h1>
+<p data-en="Match each reference at most once. Keep the most pairs, then minimize total absolute delay." data-zh="每条标注最多匹配一次。先保留最多的事件对，再让总绝对时差最小。"></p></div>
+<div class="modes" id="modes" role="group" aria-label="Examples">
+<button data-demo="swing" data-en="Swing detector" data-zh="挥杆检测"></button>
+<button data-demo="quake" data-en="Seismic picks" data-zh="地震到时"></button>
+<button data-demo="ticks" data-en="Annotation agreement" data-zh="标注一致性"></button>
+<button data-demo="own" data-en="＋ My data" data-zh="＋ 我的数据"></button>
+</div>
+<div class="grid">
+<section class="input">
+<h2 data-en="Event lists" data-zh="事件列表"></h2>
+<p id="notice"></p>
+<div class="lists">
+<div><label for="ref" id="first"></label><textarea id="ref" rows="5" wrap="off" spellcheck="false"></textarea>
+<button class="file" id="refOpen" data-en="Open CSV" data-zh="打开 CSV"></button><input id="refFile" type="file" hidden accept=".csv,.txt"></div>
+<div><label for="det" id="second"></label><textarea id="det" rows="5" wrap="off" spellcheck="false"></textarea>
+<button class="file" id="detOpen" data-en="Open CSV" data-zh="打开 CSV"></button><input id="detFile" type="file" hidden accept=".csv,.txt"></div>
+</div>
+<div class="formrow">
+<label><span data-en="Input unit" data-zh="输入单位"></span><select id="unit"><option>ms</option><option>s</option><option>us</option><option>ns</option><option>tick</option></select></label>
+<label><span id="tolName"></span><input id="tol" inputmode="decimal" autocomplete="off"></label>
+<label><span id="offName"></span><input id="off" autocomplete="off"></label>
+</div>
+<div id="presets"></div>
+<button class="solid" id="run" data-en="Score events →" data-zh="评估事件 →"></button>
+<div id="message" role="status"></div>
+<p class="privacy" data-en="One class and observed interval at a time. Paste sorted values, one per line, or a CSV with time first. Blank lists count as zero events. Processing stays in your browser." data-zh="一次只放同一类、同一观测时段的记录。每行一个递增数值，或导入首列为时间的 CSV。空列表按零条处理。数据在浏览器内计算。"></p>
+</section>
+<section id="results" aria-live="polite">
+<div class="sectionTitle"><h2 data-en="Scorecard" data-zh="评估结果"></h2><button class="file" id="json" disabled data-en="Save JSON ↓" data-zh="保存 JSON ↓"></button></div>
+<div id="totals"></div>
+<div class="scores" id="scores"></div>
+<div id="note"></div>
+<div class="sectionTitle"><h3 data-en="Matched events" data-zh="配对明细"></h3><span id="unitLabel"></span></div>
+<div id="plot"></div><div id="extra"></div>
+<div id="pages"><button id="prev" aria-label="Previous">←</button><span id="page"></span><button id="next" aria-label="Next">→</button></div>
+</section>
+</div>
+<aside id="explain"><h3 id="tip"></h3><p id="example"></p><p id="credit" hidden>Utku Unal · <a href="https://doi.org/10.5281/zenodo.11283627">Zenodo 11283627</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · GADA.BH · <span data-en="P picks converted to relative milliseconds" data-zh="P 波到时摘录，换算为相对毫秒"></span></p></aside>
+<details><summary data-en="How to read the numbers" data-zh="这些数字是怎么算的？"></summary>
+<p data-en="A is the reference, B the detection. Signed delay is B + offset − A. The tolerance includes both ends. A contested detection is an extra prediction that had a reference in range. It may be a duplicate, but timestamp proximity cannot prove that." data-zh="A 为参考标注，B 为模型检测。偏差为 B 加偏移再减 A，容差包含边界。争用表示窗口内有标注但未配上的检测，不能仅凭时间断言它重复。"></p>
+<p data-en="Precision = TP / detections. Recall = TP / references. F1 = 2 TP / (references + detections). A dash means an undefined ratio. Quantiles use nearest rank on one selected optimum. Alternative matches can change which rows are flagged or their delays." data-zh="精确率为命中数除以检测数，召回率为命中数除以标注数，F1 为两倍命中数除以两侧总数。分母为零时显示横线。分位数取向上取整的名次。若存在多个等优解，延迟和具体未匹配行可能随方案改变。"></p>
+<p data-en="Use only comparable clocks. No drift estimation, FIT decoding or event classification. Limits per list: 50,000 rows, 16 MiB. Exact alignment stops above 500,000 candidates after rank pruning. JSON includes row numbers and time differences. Review it before sharing." data-zh="仅适用于可比较的时钟。工具不估计漂移，不解码 FIT，也不判定事件类别。每侧最多 5 万条、16 MiB，裁剪后超过 50 万候选时停止。JSON 含行号和时间差，分享前请检查。"></p>
+</details>
+<footer><span>PairScope 0.4.0 · MoonBit</span><a href="https://github.com/Creamy-Cakey/pairscope" rel="noreferrer">GitHub ↗</a>
+<a href="https://github.com/Creamy-Cakey/pairscope/issues/new?template=field-test.yml" rel="noreferrer" data-en="Share feedback without raw data ↗" data-zh="只反馈体验，不附原始数据 ↗"></a></footer>
+</main></body></html>
