@@ -20,6 +20,7 @@ pub struct Report {
   nearest : Array[Pair]
   greedy : Array[Pair]
   optimal : Array[Pair]
+  stability : Stability
   curve : Array[(Int64, Int32)]
 }
 
@@ -187,21 +188,65 @@ fn better(paths : Array[Chain], x : Int32, y : Int32) -> Int32 {
 }
 
 ///|
+/// Count choices by *rank* among all chains optimizing both objectives.
+/// A rank with one choice is forced. Other choices need not be independent.
+/// The witness is a complete second optimum or [] for a unique optimum.
+pub struct Stability {
+  forced_count : Int32
+  choices : Array[Int32]
+  alternative : Array[Pair]
+}
+
+///|
+fn query_path(paths : Array[Chain], tree : Array[Int32], col : Int32) -> Int32 {
+  let mut k = col
+  let mut result = 0
+  while k > 0 {
+    result = better(paths, result, tree[k])
+    k -= k & -k
+  }
+  result
+}
+
+///|
+fn put_path(
+  paths : Array[Chain],
+  tree : Array[Int32],
+  col : Int32,
+  id : Int32,
+) -> Unit {
+  let mut k = col + 1
+  while k < tree.length() {
+    tree[k] = better(paths, tree[k], id)
+    k += k & -k
+  }
+}
+
+///|
+fn trace_path(
+  paths : Array[Chain],
+  edges : Array[Pair],
+  start : Int32,
+  dest : Array[Pair],
+) -> Unit {
+  let mut id = start
+  while id != 0 {
+    dest.push(edges[id - 1])
+    id = paths[id].prev
+  }
+}
+
+///|
 /// Longest increasing chain in the sparse candidate graph, with minimum
 /// accumulated L1 distance as secondary criterion. A prefix query for j
 /// reads only columns < j. Later writes of the same row are all to the left.
-fn ordered(edges : Array[Pair], width : Int32) -> Array[Pair] {
+fn ordered(edges : Array[Pair], width : Int32) -> (Array[Pair], Stability) {
   let paths : Array[Chain] = Array(capacity=edges.length() + 1)
   paths.push({ count: 0, cost: 0L, prev: 0, })
   let tree = Array::make(width + 1, 0)
   let mut winner = 0
   for e in edges {
-    let mut parent = 0
-    let mut k = e.b
-    while k > 0 {
-      parent = better(paths, parent, tree[k])
-      k -= k & -k
-    }
+    let parent = query_path(paths, tree, e.b)
     let prev = paths[parent]
     let id = paths.length()
     paths.push({
@@ -210,19 +255,47 @@ fn ordered(edges : Array[Pair], width : Int32) -> Array[Pair] {
       prev: parent,
     })
     winner = better(paths, winner, id)
-    k = e.b + 1
-    while k <= width {
-      tree[k] = better(paths, tree[k], id)
-      k += k & -k
-    }
+    put_path(paths, tree, e.b, id)
   }
   let out = []
-  while winner != 0 {
-    out.push(edges[winner - 1])
-    winner = paths[winner].prev
-  }
+  trace_path(paths, edges, winner, out)
   out.rev_in_place()
-  out
+  let goal = paths[winner]
+  let choices = Array::make(goal.count, 0)
+  let alternative = []
+  let reverse = Array::make(width + 1, 0)
+  // At id, parents are still intact below id. Above id we now have
+  // successor pointers. Both halves of a witness coexist at this instant.
+  for id = edges.length(); id > 0; id = id - 1 {
+    let edge = edges[id - 1]
+    let col = width - 1 - edge.b
+    let next = query_path(paths, reverse, col)
+    let prefix = paths[id]
+    let suffix = paths[next]
+    if prefix.count + suffix.count == goal.count &&
+      prefix.cost + suffix.cost == goal.cost {
+      let rank = prefix.count - 1
+      choices[rank] += 1
+      if alternative.is_empty() && edge != out[rank] {
+        trace_path(paths, edges, id, alternative)
+        alternative.rev_in_place()
+        trace_path(paths, edges, next, alternative)
+      }
+    }
+    paths[id] = {
+      count: suffix.count + 1,
+      cost: suffix.cost + edge.residual.abs(),
+      prev: next,
+    }
+    put_path(paths, reverse, col, id)
+  }
+  let mut forced_count = 0
+  for n in choices {
+    if n == 1 {
+      forced_count += 1
+    }
+  }
+  (out, { forced_count, choices, alternative, })
 }
 
 ///|
@@ -355,7 +428,7 @@ fn Analysis::report(self : Analysis) -> Report raise AuditError {
   let { left, right, tolerance, offset, .. } = self
   let nearest = []
   let edges = self.candidates(nearest)
-  let optimal = ordered(edges, right.length())
+  let (optimal, stability) = ordered(edges, right.length())
   let certificate = certify(left.length(), right.length(), edges, optimal)
   let greedy = cheapest_first(edges, left.length(), right.length())
   {
@@ -369,6 +442,7 @@ fn Analysis::report(self : Analysis) -> Report raise AuditError {
     nearest,
     greedy,
     optimal,
+    stability,
     curve: sweep(left, right, tolerance, offset),
   }
 }

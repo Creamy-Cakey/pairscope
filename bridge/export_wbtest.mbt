@@ -24,4 +24,8 @@ test "one edge over the budget selects a compact, aggregate-only response" {
   assert_false(r.contains("\"pairs\""))
   assert_false(r.contains("\"left\":"))
   assert_true(analyze(a, b, "ns", "0", "0").contains("\"error\""))
+  let exact = analyze_exact(a, b, "ns", "0", "0")
+  assert_true(exact.contains("\"mode\":\"exact\""))
+  assert_true(exact.contains("\"edges\":500001"))
+  assert_true(exact.contains("\"count\":501"))
 }

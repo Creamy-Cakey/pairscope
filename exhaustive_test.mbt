@@ -21,6 +21,7 @@ priv struct Score {
   count : Int32
   cost : Int64
   peak : Int64
+  indices : Array[(Int32, Int32)]
 }
 
 ///|
@@ -37,15 +38,18 @@ fn all_scores(
     for i in i0..<a.length() {
       for j in j0..<b.length() {
         let error = (b[j] + shift - a[i]).abs()
+        let indices = s.indices.copy()
+        indices.push((i, j))
         visit(i + 1, j + 1, {
           count: s.count + 1,
           cost: s.cost + error,
           peak: s.peak.max(error),
+          indices,
         })
       }
     }
   }
-  visit(0, 0, { count: 0, cost: 0L, peak: 0L, })
+  visit(0, 0, { count: 0, cost: 0L, peak: 0L, indices: [], })
   scores
 }
 
@@ -149,6 +153,46 @@ test "all tiny streams: 4332 assignments and 5415 minimum windows" {
             prev_b = p.b
           }
           assert_eq(cost, best.cost)
+          // No dynamic program in this oracle. Enumerate every tied optimum
+          // by its sample indices, not just by its timestamps or its score.
+          let exact = series.align(t, shift)
+          assert_eq(exact.candidates, edges)
+          assert_eq(exact.pairs, report.optimal)
+          let stab = exact.stability
+          assert_eq(stab.choices, report.stability.choices)
+          assert_eq(stab.alternative, report.stability.alternative)
+          let options : Array[Array[(Int32, Int32)]] = Array::makei(
+            best.count,
+            _ => [],
+          )
+          let mut ties = 0
+          let mut found = false
+          let witness = stab.alternative.map(p => (p.a, p.b))
+          for s in scores {
+            if s.peak <= t && s.count == best.count && s.cost == best.cost {
+              ties += 1
+              if witness == s.indices {
+                found = true
+              }
+              for r, pair in s.indices {
+                if !options[r].contains(pair) {
+                  options[r].push(pair)
+                }
+              }
+            }
+          }
+          let counts = options.map(o => o.length())
+          assert_eq(stab.choices, counts)
+          assert_eq(stab.forced_count, counts.filter(c => c == 1).length())
+          assert_eq(stab.forced_count, report.stability.forced_count)
+          if ties == 1 {
+            assert_true(witness.is_empty())
+          } else {
+            assert_true(found && stab.alternative != exact.pairs)
+            for p in stab.alternative {
+              assert_eq(p.residual, b[p.b] + shift - a[p.a])
+            }
+          }
         }
       }
     }

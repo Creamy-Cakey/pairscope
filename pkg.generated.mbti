@@ -11,6 +11,8 @@ pub fn analyze(String, String, String, String, String) -> String
 
 pub fn analyze_auto(String, String, String, String, String) -> String
 
+pub fn analyze_exact(String, String, String, String, String) -> String
+
 pub fn audit(String, String, String, String, String) -> Report raise AuditError
 
 pub fn parse_stream(String, String, String) -> Array[Stamp] raise AuditError
@@ -22,6 +24,13 @@ pub suberror AuditError {
 }
 
 // Types and methods
+pub struct Alignment {
+  candidates : Int64
+  examined : Int32
+  pairs : Array[Pair]
+  stability : Stability
+}
+
 pub struct Certificate {
   cover_a : Array[Int32]
   cover_b : Array[Int32]
@@ -47,16 +56,24 @@ pub struct Report {
   nearest : Array[Pair]
   greedy : Array[Pair]
   optimal : Array[Pair]
+  stability : Stability
   curve : Array[(Int64, Int32)]
 }
 pub fn Report::json(Self) -> @json.Json
 
 type Series
+pub fn Series::align(Self, Int64, Int64) -> Alignment raise AuditError
 pub fn Series::compare(Self, Int64, Int64) -> Report raise AuditError
 pub fn Series::count_within(Self, Int64, Int64) -> Int32 raise AuditError
 pub fn Series::from_ns(Array[Int64], Array[Int64]) -> Self raise AuditError
 pub fn Series::summary(Self, Int64, Int64) -> Summary raise AuditError
 pub fn Series::tolerance_for(Self, Int32, Int64) -> Int64? raise AuditError
+
+pub struct Stability {
+  forced_count : Int32
+  choices : Array[Int32]
+  alternative : Array[Pair]
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Stamp {

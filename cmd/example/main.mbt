@@ -17,6 +17,14 @@ fn main {
     println("Candidate counts at current and minimum tolerance")
     println(stats.candidates)
     println(stats.tight_edges)
+    let ambiguous = @align.Series::from_ns([0L, 10L, 20L], [0L, 9L, 11L, 20L])
+    let solution = ambiguous.align(1L, 0L)
+    println(
+      "Forced pairs: \{solution.stability.forced_count} of \{solution.pairs.length()}",
+    )
+    for rank, n in solution.stability.choices {
+      println("Rank \{rank+1}: \{n} choice(s)")
+    }
   } catch {
     @align.Invalid(reason) => println(reason)
   }

@@ -55,6 +55,19 @@ fn curve_json(points : Array[(Int64, Int32)]) -> Json {
 }
 
 ///|
+fn Stability::json(self : Stability) -> Json {
+  let alternative : Array[Json] = []
+  for p in self.alternative {
+    alternative.push([Json(p.a), Json(p.b), Json(ms(p.residual))])
+  }
+  {
+    "forced_count": Json(self.forced_count),
+    "choices": json_indices(self.choices),
+    "alternative": Json::array(alternative),
+  }
+}
+
+///|
 /// Exact absolute timestamps and L1 totals use decimal strings in JSON.
 /// Compute relative offsets as integers before converting to display units.
 pub fn Report::json(self : Report) -> Json {
@@ -81,6 +94,7 @@ pub fn Report::json(self : Report) -> Json {
     "nearest": metrics(self.nearest, w),
     "greedy": metrics(self.greedy, w),
     "optimal": metrics(self.optimal, w),
+    "stability": self.stability.json(),
     "curve": curve_json(self.curve),
   }
 }
