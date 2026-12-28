@@ -40,7 +40,10 @@ fn extreme_chain(self : Analysis, backwards : Bool) -> Array[Pair] {
 /// rank r, F[r] <= edge <= R[r] componentwise. In row i, its rank must be
 /// in [u,v]. Therefore its column lies in [F[u].b,R[v].b]. Intersect with
 /// the real window and budget all spans before materializing any edges.
-fn Analysis::align(self : Analysis) -> Alignment raise AuditError {
+fn Analysis::corridor(
+  self : Analysis,
+  budget : Int32,
+) -> (Array[Pair], Bool) raise AuditError {
   let { left, right, tolerance, offset, .. } = self
   let first = extreme_chain(self, false)
   let last = extreme_chain(self, true)
@@ -48,16 +51,7 @@ fn Analysis::align(self : Analysis) -> Alignment raise AuditError {
   // Coincident envelopes force every rank. There are exactly k surviving
   // edges, so no path table, second edge list or cost comparison is needed.
   if first == last {
-    return {
-      candidates: self.edges,
-      examined: k,
-      pairs: first,
-      stability: {
-        forced_count: k,
-        choices: Array::make(k, 1),
-        alternative: [],
-      },
-    }
+    return (first, true)
   }
   let mut u = 0
   let mut v = -1
@@ -79,7 +73,7 @@ fn Analysis::align(self : Analysis) -> Alignment raise AuditError {
       }
     }
   })
-  if total > MAX_EDGES.to_int64() {
+  if total > budget.to_int64() {
     raise Invalid(
       "精确裁剪后仍有 \{total} 个候选，超过 500000 条上限。请使用摘要模式或分段检查。",
     )
@@ -92,7 +86,26 @@ fn Analysis::align(self : Analysis) -> Alignment raise AuditError {
       edges.push({ a: i, b: j, residual: right[j].ns - base, })
     }
   }
-  let (pairs, stability) = ordered(edges, right.length())
+  (edges, false)
+}
+
+///|
+fn Analysis::align(self : Analysis) -> Alignment raise AuditError {
+  let (edges, unique) = self.corridor(MAX_EDGES)
+  if unique {
+    let k = edges.length()
+    return {
+      candidates: self.edges,
+      examined: k,
+      pairs: edges,
+      stability: {
+        forced_count: k,
+        choices: Array::make(k, 1),
+        alternative: [],
+      },
+    }
+  }
+  let (pairs, stability) = ordered(edges, self.right.length())
   { candidates: self.edges, examined: edges.length(), pairs, stability, }
 }
 

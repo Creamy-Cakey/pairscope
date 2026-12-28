@@ -13,6 +13,8 @@ pub fn analyze_auto(String, String, String, String, String) -> String
 
 pub fn analyze_exact(String, String, String, String, String) -> String
 
+pub fn analyze_margins(String, String, String, String, String, String, String) -> String
+
 pub fn audit(String, String, String, String, String) -> Report raise AuditError
 
 pub fn evaluate_events(Array[Int64], Array[Int64], Int64, Int64) -> EventScore raise AuditError
@@ -57,6 +59,27 @@ pub struct EventScore {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Guard {
+  Fixed
+  Exchange
+  Capacity
+  Budget
+}
+
+pub struct Margins {
+  pairs : Array[Pair]
+  margins : Array[Int64?]
+  guards : Array[Guard]
+  decided : Array[Bool]
+  scenario : Scenario?
+  witness : Array[Pair]?
+  total_ns : Int64
+  examined : Int32
+  candidates : Int64
+}
+pub fn Margins::stable_pairs(Self, min_margin_ns? : Int64) -> Array[Pair] raise AuditError
+
+#derive(Eq, @debug.Debug)
 pub struct Pair {
   a : Int32
   b : Int32
@@ -79,11 +102,18 @@ pub struct Report {
 }
 pub fn Report::json(Self) -> @json.Json
 
+pub struct Scenario {
+  a : (Int32, Int32)
+  b : (Int32, Int32)
+  lower_on : Array[(Int32, Int32)]
+}
+
 type Series
 pub fn Series::align(Self, Int64, Int64) -> Alignment raise AuditError
 pub fn Series::compare(Self, Int64, Int64) -> Report raise AuditError
 pub fn Series::count_within(Self, Int64, Int64) -> Int32 raise AuditError
 pub fn Series::from_ns(Array[Int64], Array[Int64]) -> Self raise AuditError
+pub fn Series::margins(Self, Int64, Int64, Int64, rank? : Int32) -> Margins raise AuditError
 pub fn Series::summary(Self, Int64, Int64) -> Summary raise AuditError
 pub fn Series::tolerance_for(Self, Int32, Int64) -> Int64? raise AuditError
 

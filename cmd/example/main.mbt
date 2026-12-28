@@ -25,6 +25,14 @@ fn main {
     for rank, n in solution.stability.choices {
       println("Rank \{rank+1}: \{n} choice(s)")
     }
+    let micro = @align.Series::from_ns([4997000L], [0L, 10000000L])
+    let near = micro.margins(6000000L, 0L, 2999L, rank=0)
+    let tie = micro.margins(6000000L, 0L, 3000L, rank=0)
+    println("Replacement margin in ns")
+    println(near.margins[0].unwrap())
+    println("Stable pairs at 2999 ns, then 3000 ns of relative uncertainty")
+    println(near.stable_pairs().length())
+    println(tie.stable_pairs().length())
   } catch {
     @align.Invalid(reason) => println(reason)
   }

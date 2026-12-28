@@ -41,3 +41,14 @@ test "event bridge forwards offsets, choices and empty recordings" {
   assert_true(score_events("", "", "ns", "0", "0").contains("\"f1\":null"))
   assert_true(score_events("", "", "tick", "0.1", "0").contains("\"error\""))
 }
+
+///|
+test "one-based CLI selection and nearest competing chain" {
+  let r = margins("4.997", "0\n10", "ms", "6", "0", "0.003", "1")
+  assert_eq(
+    r,
+    @core.analyze_margins("4.997", "0\n10", "ms", "6", "0", "0.003", "1"),
+  )
+  assert_true(r.contains("\"certified\":[false]"))
+  assert_true(r.contains("\"lower_on\":[[1,2]]"))
+}

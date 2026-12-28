@@ -8,6 +8,8 @@ pub fn analyze_auto(String, String, String, String, String) -> String
 
 pub fn analyze_exact(String, String, String, String, String) -> String
 
+pub fn margins(String, String, String, String, String, String, String) -> String
+
 pub fn score_events(String, String, String, String, String) -> String
 
 // Errors

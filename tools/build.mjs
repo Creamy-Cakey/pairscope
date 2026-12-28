@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 process.chdir(root);
 execFileSync('moon', ['build','--target','js','--release'], {stdio:'inherit'});
 const source = readFileSync('_build/js/release/build/bridge/bridge.js','utf8');
-for (const name of ['analyze', 'analyze_auto', 'analyze_exact', 'score_events']) {
+for (const name of ['analyze', 'analyze_auto', 'analyze_exact', 'score_events', 'margins']) {
   if (!source.includes('exports.'+name+' =')) throw Error('Missing bridge export: '+name);
 }
 mkdirSync('web',{recursive:true});
@@ -19,6 +19,7 @@ const post = [
   'globalThis.pairScopeAnalyzeAuto = exports.analyze_auto;',
   'globalThis.pairScopeAnalyzeExact = exports.analyze_exact;',
   'globalThis.pairScopeScoreEvents = exports.score_events;',
+  'globalThis.pairScopeMargins = exports.margins;',
   '}', 'install();',
   'if (typeof window !== "undefined") window.pairScopeInstall = install;',
   '})();', '',

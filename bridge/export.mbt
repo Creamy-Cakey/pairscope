@@ -45,3 +45,17 @@ pub fn score_events(
 ) -> String {
   @core.score_events(a, b, unit, tolerance, offset)
 }
+
+///|
+#export_name("margins")
+pub fn margins(
+  a : String,
+  b : String,
+  unit : String,
+  tolerance : String,
+  offset : String,
+  jitter : String,
+  rank : String,
+) -> String {
+  @core.analyze_margins(a, b, unit, tolerance, offset, jitter, rank)
+}
