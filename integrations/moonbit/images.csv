@@ -1,0 +1,6 @@
+sec,nsec,frame_id,path
+1700000000,0,camera_front,front/000.png
+1700000000,4000000,camera_front,front/001.png
+1700000000,20000000,camera_front,front/002.png
+1700000000,40000000,camera_front,front/003.png
+1700000000,60000000,camera_front,front/004.png

@@ -1,0 +1,135 @@
+{
+  "tcpd": "86aa8ebb8bd459f16a86205cdd6ea49d3c24c7ab",
+  "sha256": "532bedc29837086a024cf680213afaa832ecdf3d6b1763ae9ad89181fd85227d",
+  "series": 42,
+  "annotators_per_series": 5,
+  "ordered_requests": 3360,
+  "groups": {
+    "all": [
+      {
+        "tolerance_ticks": 0,
+        "comparisons": 420,
+        "both_empty": 54,
+        "defined": 366,
+        "mean_pair_f1": 0.222519,
+        "matched": 263,
+        "total_abs_ticks": 0,
+        "ambiguous_trials": 0
+      },
+      {
+        "tolerance_ticks": 1,
+        "comparisons": 420,
+        "both_empty": 54,
+        "defined": 366,
+        "mean_pair_f1": 0.352444,
+        "matched": 398,
+        "total_abs_ticks": 135,
+        "ambiguous_trials": 7
+      },
+      {
+        "tolerance_ticks": 5,
+        "comparisons": 420,
+        "both_empty": 54,
+        "defined": 366,
+        "mean_pair_f1": 0.447432,
+        "matched": 503,
+        "total_abs_ticks": 425,
+        "ambiguous_trials": 11
+      },
+      {
+        "tolerance_ticks": 10,
+        "comparisons": 420,
+        "both_empty": 54,
+        "defined": 366,
+        "mean_pair_f1": 0.47959,
+        "matched": 526,
+        "total_abs_ticks": 599,
+        "ambiguous_trials": 11
+      }
+    ],
+    "real": [
+      {
+        "tolerance_ticks": 0,
+        "comparisons": 370,
+        "both_empty": 43,
+        "defined": 327,
+        "mean_pair_f1": 0.23071,
+        "matched": 257,
+        "total_abs_ticks": 0,
+        "ambiguous_trials": 0
+      },
+      {
+        "tolerance_ticks": 1,
+        "comparisons": 370,
+        "both_empty": 43,
+        "defined": 327,
+        "mean_pair_f1": 0.339433,
+        "matched": 380,
+        "total_abs_ticks": 123,
+        "ambiguous_trials": 7
+      },
+      {
+        "tolerance_ticks": 5,
+        "comparisons": 370,
+        "both_empty": 43,
+        "defined": 327,
+        "mean_pair_f1": 0.41578,
+        "matched": 474,
+        "total_abs_ticks": 388,
+        "ambiguous_trials": 11
+      },
+      {
+        "tolerance_ticks": 10,
+        "comparisons": 370,
+        "both_empty": 43,
+        "defined": 327,
+        "mean_pair_f1": 0.451774,
+        "matched": 497,
+        "total_abs_ticks": 562,
+        "ambiguous_trials": 11
+      }
+    ],
+    "controls": [
+      {
+        "tolerance_ticks": 0,
+        "comparisons": 50,
+        "both_empty": 11,
+        "defined": 39,
+        "mean_pair_f1": 0.153846,
+        "matched": 6,
+        "total_abs_ticks": 0,
+        "ambiguous_trials": 0
+      },
+      {
+        "tolerance_ticks": 1,
+        "comparisons": 50,
+        "both_empty": 11,
+        "defined": 39,
+        "mean_pair_f1": 0.461538,
+        "matched": 18,
+        "total_abs_ticks": 12,
+        "ambiguous_trials": 0
+      },
+      {
+        "tolerance_ticks": 5,
+        "comparisons": 50,
+        "both_empty": 11,
+        "defined": 39,
+        "mean_pair_f1": 0.712821,
+        "matched": 29,
+        "total_abs_ticks": 37,
+        "ambiguous_trials": 0
+      },
+      {
+        "tolerance_ticks": 10,
+        "comparisons": 50,
+        "both_empty": 11,
+        "defined": 39,
+        "mean_pair_f1": 0.712821,
+        "matched": 29,
+        "total_abs_ticks": 37,
+        "ambiguous_trials": 0
+      }
+    ]
+  }
+}

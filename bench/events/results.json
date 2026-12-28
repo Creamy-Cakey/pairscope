@@ -1,0 +1,112 @@
+{
+  "source": "10.5281/zenodo.11283627",
+  "license": "CC BY 4.0",
+  "author": "Utku Unal",
+  "references": 130,
+  "channels": 50,
+  "events": 13,
+  "results": [
+    {
+      "picker": "AR",
+      "ms": 100,
+      "detections": 130,
+      "hits_before_exclusion": 28,
+      "tp": 28,
+      "fp": 102,
+      "fn": 102,
+      "contested": 0,
+      "total_abs_ns": 1410000000,
+      "precision": 0.215385,
+      "recall": 0.215385,
+      "f1": 0.215385
+    },
+    {
+      "picker": "AR",
+      "ms": 500,
+      "detections": 130,
+      "hits_before_exclusion": 71,
+      "tp": 71,
+      "fp": 59,
+      "fn": 59,
+      "contested": 0,
+      "total_abs_ns": 12100000000,
+      "precision": 0.546154,
+      "recall": 0.546154,
+      "f1": 0.546154
+    },
+    {
+      "picker": "AR",
+      "ms": 2000,
+      "detections": 130,
+      "hits_before_exclusion": 85,
+      "tp": 85,
+      "fp": 45,
+      "fn": 45,
+      "contested": 0,
+      "total_abs_ns": 30240000000,
+      "precision": 0.653846,
+      "recall": 0.653846,
+      "f1": 0.653846
+    },
+    {
+      "picker": "PhaseNet",
+      "ms": 100,
+      "detections": 153,
+      "hits_before_exclusion": 37,
+      "tp": 37,
+      "fp": 116,
+      "fn": 93,
+      "contested": 0,
+      "total_abs_ns": 1982000000,
+      "precision": 0.24183,
+      "recall": 0.284615,
+      "f1": 0.261484
+    },
+    {
+      "picker": "PhaseNet",
+      "ms": 500,
+      "detections": 153,
+      "hits_before_exclusion": 91,
+      "tp": 91,
+      "fp": 62,
+      "fn": 39,
+      "contested": 0,
+      "total_abs_ns": 16595000000,
+      "precision": 0.594771,
+      "recall": 0.7,
+      "f1": 0.64311
+    },
+    {
+      "picker": "PhaseNet",
+      "ms": 2000,
+      "detections": 153,
+      "hits_before_exclusion": 108,
+      "tp": 106,
+      "fp": 47,
+      "fn": 24,
+      "contested": 2,
+      "total_abs_ns": 32741000000,
+      "precision": 0.69281,
+      "recall": 0.815385,
+      "f1": 0.749117
+    },
+    {
+      "picker": "PhaseNet score>=0.5",
+      "ms": 500,
+      "detections": 97,
+      "hits_before_exclusion": 80,
+      "tp": 80,
+      "fp": 17,
+      "fn": 50,
+      "contested": 0,
+      "total_abs_ns": 14158000000,
+      "precision": 0.824742,
+      "recall": 0.615385,
+      "f1": 0.704846
+    }
+  ],
+  "invalid_pooled_phasenet_500ms": {
+    "pairs": 98,
+    "cross_channel": 30
+  }
+}

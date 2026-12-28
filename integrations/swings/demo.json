@@ -1,0 +1,32 @@
+{
+  "tolerances_ms": [500, 1500],
+  "sessions": [
+    {
+      "id": "range-A",
+      "observed_ms": [[0, 16000]],
+      "classes": {
+        "drive": {
+          "reference": [4000, 6400, 13000],
+          "baseline": [5400, 11900],
+          "candidate": [5400, 7600, 11900, 14100]
+        }
+      }
+    },
+    {
+      "id": "range-B",
+      "observed_ms": [[0, 8000], [8500, 20000]],
+      "classes": {
+        "drive": {
+          "reference": [7999, 8250, 15000],
+          "baseline": [8050, 8500, 19300],
+          "candidate": [8050, 8500, 15100]
+        },
+        "practice": {
+          "reference": [5000],
+          "baseline": [],
+          "candidate": [5100]
+        }
+      }
+    }
+  ]
+}

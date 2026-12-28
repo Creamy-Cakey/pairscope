@@ -1,0 +1,5 @@
+# Utku Unal (2024), https://doi.org/10.5281/zenodo.11283627 v3, hand_P_picks_sample.csv
+# CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ (outside project MIT)
+# Extracted GADA.BH P picks, milliseconds relative to 2020-05-14T02:18:01.130; source_row is 1-based.
+timestamp,source_row
+0,15
