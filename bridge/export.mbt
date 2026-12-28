@@ -33,3 +33,15 @@ pub fn analyze_exact(
 ) -> String {
   @core.analyze_exact(a, b, unit, tolerance, offset)
 }
+
+///|
+#export_name("score_events")
+pub fn score_events(
+  a : String,
+  b : String,
+  unit : String,
+  tolerance : String,
+  offset : String,
+) -> String {
+  @core.score_events(a, b, unit, tolerance, offset)
+}

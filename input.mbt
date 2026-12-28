@@ -94,6 +94,16 @@ pub fn parse_stream(
   unit : String,
   label : String,
 ) -> Array[Stamp] raise AuditError {
+  parse_rows(text, unit, label, false)
+}
+
+///|
+fn parse_rows(
+  text : String,
+  unit : String,
+  label : String,
+  allow_empty : Bool,
+) -> Array[Stamp] raise AuditError {
   let places = match unit {
     "ns" => 0
     "us" => 3
@@ -147,7 +157,7 @@ pub fn parse_stream(
     stamps.push({ line: row, ns, })
     prev = ns
   }
-  if stamps.is_empty() {
+  if stamps.is_empty() && !allow_empty {
     raise Invalid("\{label}没有时间戳。")
   }
   stamps

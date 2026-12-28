@@ -15,7 +15,11 @@ pub fn analyze_exact(String, String, String, String, String) -> String
 
 pub fn audit(String, String, String, String, String) -> Report raise AuditError
 
+pub fn evaluate_events(Array[Int64], Array[Int64], Int64, Int64) -> EventScore raise AuditError
+
 pub fn parse_stream(String, String, String) -> Array[Stamp] raise AuditError
+
+pub fn score_events(String, String, String, String, String) -> String
 
 // Errors
 #derive(@debug.Debug)
@@ -36,6 +40,20 @@ pub struct Certificate {
   cover_b : Array[Int32]
   outside : Array[Int32]
   contended : Array[Int32]
+}
+
+pub struct EventScore {
+  alignment : Alignment
+  tp : Int32
+  fp : Int32
+  missed : Array[Int32]
+  contested : Array[Int32]
+  outside : Array[Int32]
+  precision : Double?
+  recall : Double?
+  f1 : Double?
+  p50_signed : Int64?
+  p95_absolute : Int64?
 }
 
 #derive(Eq, @debug.Debug)

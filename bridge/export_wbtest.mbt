@@ -29,3 +29,15 @@ test "one edge over the budget selects a compact, aggregate-only response" {
   assert_true(exact.contains("\"edges\":500001"))
   assert_true(exact.contains("\"count\":501"))
 }
+
+///|
+test "event bridge forwards offsets, choices and empty recordings" {
+  let a = "timestamp\n10\n30"
+  let b = "12\n31\n33"
+  let out = score_events(a, b, "tick", "1", "-2")
+  assert_eq(out, @core.score_events(a, b, "tick", "1", "-2"))
+  assert_true(out.contains("\"forced_count\":1"))
+  assert_true(out.contains("\"tp\":2"))
+  assert_true(score_events("", "", "ns", "0", "0").contains("\"f1\":null"))
+  assert_true(score_events("", "", "tick", "0.1", "0").contains("\"error\""))
+}
