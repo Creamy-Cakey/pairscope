@@ -11,6 +11,7 @@ const samples = {
     return {left:stamps(i=>i*100),right:stamps(i=>i*100+1+i%12),unit:"us",tol:"3"};
   },
   reuse:{left:"0\n4",right:"3\n7",unit:"ms",tol:"4"},
+  ties:{left:"0\n10\n20",right:"0\n9\n11\n20",unit:"ms",tol:"1"},
   offset:{left:"timestamp\n0\n10\n20\n30\n40\n50\n60\n70",right:"timestamp\n3\n13\n23\n33\n43\n53\n63\n73",unit:"ms",tol:"2"},
   gap:{left:"0\n33.333\n66.667\n100\n133.333\n166.667\n200\n233.333\n266.667\n300\n333.333\n366.667\n400\n433.333\n466.667\n500",
        right:"0.501\n31.236\n65.613\n100.45\n165.15\n203.517\n234.627\n267.118\n300.802\n334.215\n365.967\n398.971\n499.231",unit:"ms",tol:"3"}
@@ -24,17 +25,30 @@ const plain = v => Math.abs(v)<1e-12 ? "0" : v.toFixed(6).replace(/\.?0+$/,"");
 const fmt = v => Math.abs(v)>=1e6 ? v.toExponential(2) : Math.abs(v)>0 && Math.abs(v)<.001 ? v.toExponential(1) : String(Number(v.toFixed(3)));
 const signed = v => (v>0 ? "+" : "") + fmt(v);
 const exact = v => Number.isInteger(v) ? String(v) : plain(v);
+// L1 totals may exceed the JS safe integer range. Place the decimal point
+// directly in the nanosecond string and keep all six fractional digits.
+function totalLabel(ns) {
+  if(ns.length<7)return ns+" ns";
+  const fraction=ns.slice(-6).replace(/0+$/,"");
+  return ns.slice(0,-6)+(fraction?"."+fraction:"")+" ms";
+}
 const msStr = v => plain(Math.round(v*1e6)/1e6);
 function issue(id,message) {
   const el=$(id); el.hidden=!message; el.textContent=message || "";
 }
 const group = n => n.toLocaleString("en-US");
 const isSummary = () => report?.mode==="summary";
+const isExact = () => report?.mode==="exact";
+// The summary was computed on the very same samples and parameters. Keep
+// it separate, so the exact JSON is identical to the CLI's native output.
+let exactBase=null, choice=0, diffPage=0, diffs=[], optionsByA=[];
+const capacity = () => isExact()?exactBase:report;
+const isComparing = () => policy==="optimal" && diffs.length>0;
 const pairCount = () => isSummary() ? report.count : report.optimal.count;
 let active=null, located=-1, rangeBase=4;
 function invalidate() {
   popup(false);
-  $("export").disabled=$("tight").disabled=$("restore").disabled=true;
+  for(const id of ["export","tight","restore","exact","back"])$(id).disabled=true;
 }
 function stopAnalysis() {
   if(active) active.cancel();
@@ -43,9 +57,9 @@ function stopAnalysis() {
 }
 // One disposable worker per large request. The same offline engine is used
 // without network reads. Superseded work is terminated, never queued.
-function runWorker(args) {
+function runWorker(args,solver) {
   const source="("+window.pairScopeInstall.toString()+")();\n"+
-    "self.onmessage = e => self.postMessage(self.pairScopeAnalyzeAuto(...e.data));";
+    "self.onmessage = e => self.postMessage(self."+solver+"(...e.data));";
   const url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));
   let worker;
   try {worker=new Worker(url)} finally {URL.revokeObjectURL(url)}
@@ -66,18 +80,19 @@ function runWorker(args) {
     try {worker.postMessage(args)} catch(e){finish(null,e)}
   });
 }
-async function analyze(input,tolerance,offset) {
+async function analyze(input,tolerance,offset,exactOnly=false) {
   stopAnalysis();
   invalidate();
-  if (typeof window.pairScopeAnalyzeAuto!=="function") throw Error("请将新版 MoonBit 引擎 engine.js 放在页面同一目录。");
+  const solver=exactOnly?"pairScopeAnalyzeExact":"pairScopeAnalyzeAuto";
+  if (typeof window[solver]!=="function") throw Error("请将新版 MoonBit 引擎 engine.js 放在页面同一目录。");
   if (!tolerance.trim() || !offset.trim()) throw Error("请填写匹配容差和 B 轨偏移。");
   const args=[input.left,input.right,input.unit,tolerance,offset];
   let pending;
   if (input.left.length + input.right.length > 1800 && window.Worker) {
     // Some local viewers block creation of blob: workers.
-    try {pending=runWorker(args)} catch { /* use the synchronous engine */ }
+    try {pending=runWorker(args,solver)} catch { /* use the synchronous engine */ }
   }
-  const raw=pending ? await pending : window.pairScopeAnalyzeAuto(...args);
+  const raw=pending ? await pending : window[solver](...args);
   if(raw===null)return null;
   const result=JSON.parse(raw);
   if (result.error) throw Error(result.error);
@@ -99,21 +114,38 @@ function showSummary() {
   $("min-edges").textContent=group(r.tight_edges)+" 个候选组合";
   $("below").textContent=r.below_count===null?"仅使用校正后时间完全相同的记录也能达到最大配对数。":
     "比最小容差再少 1 ns，最多只能配 "+group(r.below_count)+" 对，减少 "+group(r.count-r.below_count)+" 对。";
-  $("route-title").textContent=recover?"收紧容差即可恢复逐行明细":"保持当前配对数时，仅能生成摘要";
-  $("route-note").textContent="当前超过 "+group(r.limit)+" 个候选组合，未计算逐行配对和误差。"+
-    (recover?"应用最小容差后配对数量不变，具体帧可能改变。":
-    "最小容差下仍超限。可导出摘要 JSON，或按独立采集会话分段分析。");
+  $("route-title").textContent=recover?"如何查看配对明细？":"最小容差下仍超限，可尝试原容差求解";
+  $("route-note").textContent="保持原容差，先排除无法达到最大配对数的组合。剩余候选不超过 50 万个即可求解。"+
+    (recover?"也可收紧容差，配对数量不变，具体帧可能改变。":"");
+  issue("exact-note","");
+  $("exact").disabled=false;
   $("restore").hidden=!recover;
   $("restore").disabled=!recover;
   updateTight();drawCurve();
 }
 function ready(res) {
-  if(report!==res)clearLocation();
+  if(report!==res) {
+    clearLocation();choice=diffPage=0;diffs=[];optionsByA=[];
+    exactBase=res.mode==="exact"?report:null;
+    // A witness may differ in several places. The full rank counts can
+    // include additional ambiguous positions shared by both witnesses.
+    res.stability?.alternative.forEach(([a,b],k)=>{
+      const p=res.optimal.pairs[k];
+      if(a!==p[0]||b!==p[1])diffs.push(k);
+    });
+  }
   report=res; issue("error",""); $("report").hidden=false; $("export").disabled=false;
   const summary=isSummary();
   $("summary").hidden=!summary;
-  for(const id of ["timeline","strategies","details","csv"])$(id).hidden=summary;
-  $("json-label").textContent=summary?"配对容量摘要":"完整审计结果";
+  for(const id of ["timeline","details","csv"])$(id).hidden=summary;
+  $("strategies").hidden=summary||isExact();
+  $("exact-info").hidden=!isExact();
+  $("json-label").textContent=summary?"配对容量摘要":isExact()?"保序最优结果":"完整审计结果";
+  if(isExact()){
+    $("back").disabled=false;
+    $("pruning").textContent="保持 ±"+msStr(report.tolerance)+" ms，候选从 "+group(report.edges)+
+      " 个减至 "+group(report.examined)+" 个，配成 "+group(report.optimal.count)+" 对。";
+  }
   const left=report.left,right=report.right;
   $("locate").hidden=summary||left.length<=tableSize;
   const duplicates=a=>a.reduce((n,s,i)=>n+Number(i>0&&a[i-1].ns===s.ns),0);
@@ -140,7 +172,7 @@ async function load(key,override) {
   try {
     const res=await analyze(input,input.tol,"0");
     if(!res)return false;
-    source=input;sample=key;policy="nearest";filter="all";page=rowPage=0;rangeBase=res.tolerance;
+    source=input;sample=key;policy=key==="ties"?"optimal":"nearest";filter="all";page=rowPage=0;rangeBase=res.tolerance;
     if (override) {samples.input=override;$("custom").hidden=false}
     $("example").value=key;
     $("tol").value=input.tol;$("offset").value="0";
@@ -176,39 +208,46 @@ function schedule() {
   timer=setTimeout(recompute,report&&report.edges>60000?120:45);
 }
 function switchPolicy(id) {
-  if (isSummary() || !(id in methods)) return;
+  if (isSummary() || isExact() || !(id in methods)) return;
+  choice=diffPage=0;
   policy=id;rowPage=located<0?0:Math.floor(located/tableSize);updatePolicy();
 }
 function updatePolicy() {
-  data=report[policy];
+  data=choice ? {...report.optimal,pairs:report.stability.alternative} : report[policy];
   outside=new Set(report.unmatched?.outside||[]);
   byA=new Array(report.left.length);uses=new Int32Array(report.right.length);
-  for(const p of data.pairs){byA[p[0]]=p;uses[p[1]]++}
+  optionsByA=new Uint32Array(report.left.length);
+  data.pairs.forEach((p,k)=>{
+    byA[p[0]]=p;uses[p[1]]++;
+    if(policy==="optimal")optionsByA[p[0]]=report.stability.choices[k];
+  });
+  updateChoices();
   const n=report.left.length;
-  for(const btn of $("strategies").children) {
+  if(!isExact())for(const btn of $("strategies").children) {
     const key=btn.dataset.policy, r=report[key], missed=report.optimal.count-r.count;
-    const tag=r.reused ? "复用 "+r.reused+" 次" : missed>0 ? "少配 "+missed+" 帧" : r.count===0 ? "暂无配对" : r.count===n ? "全部独立" : "独立 "+r.distinct+" 帧";
-    const badge=r.reused||missed>0 ? "warn" : !r.count ? "idle" : "";
+    const tie=key==="optimal"&&diffs.length;
+    const tag=tie ? "有多个解" : r.reused ? "复用 "+r.reused+" 次" : missed>0 ? "少配 "+missed+" 帧" : r.count===0 ? "暂无配对" : r.count===n ? "全部独立" : "独立 "+r.distinct+" 帧";
+    const badge=tie ? "choice" : r.reused||missed>0 ? "warn" : !r.count ? "idle" : "";
     btn.setAttribute("aria-pressed",String(policy===key));
     btn.innerHTML='<span class="title"><i class="radio"></i>'+methods[key]+'</span><span class="tag '+badge+'">'+tag+'</span>'+
       '<span class="stats"><b>'+r.count+'</b><span class="slash">/</span><span class="den">'+n+'</span><span class="suffix"> 对</span></span>'+
       '<span class="metric"><span class="mean">平均</span>偏差 <b>'+(r.count?fmt(r.mean)+" ms":"—")+'</b></span>';
     btn.setAttribute("aria-label",methods[key]+"，"+r.count+" 对，独立 B 帧 "+r.distinct+"，"+tag+(r.count?"，平均绝对偏差 "+fmt(r.mean)+" 毫秒":""));
   }
-  $("strategies").classList.toggle("big",n>999||Object.keys(methods).some(key=>report[key].mean>999));
+  if(!isExact())$("strategies").classList.toggle("big",n>999||Object.keys(methods).some(key=>report[key].mean>999));
   updateTight();draw();describe();showRows(true);
 }
 function updateTight() {
-  const btn=$("tight"), count=pairCount();
-  btn.hidden=!Number.isFinite(report.tight_ms);
+  const btn=$("tight"), count=pairCount(), stats=capacity();
+  btn.hidden=!Number.isFinite(stats.tight_ms);
   if(btn.hidden)return;
-  const value=msStr(report.tight_ms)+" ms";
-  const tight=report.tight_ms===report.tolerance;
+  const value=msStr(stats.tight_ms)+" ms";
+  const tight=stats.tight_ms===report.tolerance;
   const applied=tight&&(isSummary()||policy==="optimal");
   const label=!count?"暂无配对，请调整偏移或放宽容差。":
     tight?"可配 "+count+" 对，已是最小容差 "+value:
     "仍可配 "+count+" 对，容差最小可设为 "+value;
-  const action=isSummary()&&report.tight_edges>report.limit?"应用 "+value+"，仍显示摘要。":"切换至保序最优，并应用 "+value+"。具体配对可能改变。";
+  const action=stats.tight_edges>stats.limit?"应用 "+value+"，仍显示摘要。":"切换至保序最优，并应用 "+value+"。具体配对可能改变。";
   btn.disabled=!count||applied||$("export").disabled;
   btn.classList.toggle("idle",!count);
   btn.title=btn.disabled?"":action;
@@ -217,7 +256,7 @@ function updateTight() {
 }
 function describe() {
   const n=report.left.length,o=report.optimal.count;
-  const g=report.greedy.count, r=report.nearest;
+  const g=report.greedy?.count, r=report.nearest;
   let title,body,action="",warn=false;
   if (!data.count) {
     title="当前窗口内没有候选对";warn=true;
@@ -232,18 +271,58 @@ function describe() {
     title="先挑误差最小的帧，少配了 "+(o-g)+" 对";warn=true;
     body="较早选中的帧占用了其他候选。当前配成 "+g+" 对，保持时间顺序也可以配成 "+o+" 对。";action="optimal";
   } else if(policy==="optimal") {
-    title=o===n?"A 轨所有帧都有独立配对":o+" 对通过一对一匹配，"+(n-o)+" 个 A 帧未配对";
-    body=(o>g?"比贪心多配 "+(o-g)+" 对。":"")+"在配对数最多的保序方案中，绝对偏差总和最小，为 "+data.total_ns+" ns。";
-    if(n>o && report.unmatched) body+=" 其中 "+report.unmatched.outside.length+" 帧在窗口内无候选，"+report.unmatched.contended.length+" 帧的候选已被占用。";
-    if(r.reused) action="nearest";
+    title=isComparing()?"两套方案都配成 "+group(o)+" 对，绝对偏差总和均为 "+totalLabel(data.total_ns):
+      "保序最优解唯一，"+group(o)+" 对均为必选";
+    body=isComparing()?"紫色配对可在其他最优方案中替换。仅凭时间戳无法判断哪帧对应同一事件。":
+      (o>g?"比贪心多配 "+(o-g)+" 对。":"")+"在配对数最多的保序方案中，绝对偏差总和最小，为 "+totalLabel(data.total_ns)+"。";
+    if(n>o && report.unmatched) body+=" 未配对的 A 帧中，"+report.unmatched.outside.length+" 帧在窗口内无候选，"+report.unmatched.contended.length+" 帧的候选已被占用。";
+    if(isExact())body+=" 仅计算保序最优，未比较最近邻和贪心。";
+    if(r?.reused) action="nearest";
   } else {
     title="共配对 "+data.count+" 帧，没有复用";
     body=data.count===o?"本次配对数达到保序最优的数量。最大绝对偏差为 "+fmt(data.max)+" ms。":"保序最优可配 "+o+" 对，建议核查冲突。";
     if(data.count!==o) action="optimal";
   }
+  if(policy!=="optimal" && diffs.length) {
+    body+=" 保序最优有多个等价方案。";action="optimal";
+  }
   $("finding").classList.toggle("warn",warn);
   $("finding").innerHTML='<svg class="ico"><use href="#i-'+(warn?"dot":"check")+'"/></svg><div><strong>'+title+'</strong><p>'+body+
     (action?' <button data-show="'+action+'">查看'+methods[action]+' →</button>':"")+'</p></div>';
+}
+function updateChoices() {
+  const compare=isComparing();
+  $("changeable").hidden=$("decision").hidden=!compare;
+  if(!compare && filter==="changeable")filter="all";
+  $("match-key").textContent=policy==="optimal"?"必选":"配对";
+  $("special-key").hidden=!compare && policy!=="nearest";
+  $("special-key").textContent=compare?"可替换":"复用";
+  $("special-key").classList.toggle("choice",compare);
+  if(!compare)return;
+  const {alternative,choices,forced_count}=report.stability;
+  const rank=diffs[diffPage];
+  $("stability").textContent=group(forced_count)+" 对必选 · "+group(data.count-forced_count)+" 对可替换";
+  pager("differences",diffs.length,diffPage);
+  const partial=diffs.length<data.count-forced_count || choices[rank]>2;
+  $("compare-note").textContent="第 "+group(rank+1)+" 对有 "+group(choices[rank])+" 种选法。"+
+    (partial?"下方只展示其中两套完整方案。":"点选下方两套方案，比较"+(diffs.length>1?"它们的 "+group(diffs.length)+" 处差异。":"整条时间线。"));
+  for(const btn of $("options").children) {
+    const other=Number(btn.dataset.choice);
+    const [i,j,error]=other?alternative[rank]:report.optimal.pairs[rank];
+    btn.setAttribute("aria-pressed",String(choice===other));
+    btn.title="查看整套方案。此处 A 轨第 "+report.left[i].line+" 行，对应 B 轨第 "+report.right[j].line+" 行。";
+    btn.innerHTML='<span>'+(other?"方案二":"方案一")+'</span><b>A'+(i+1)+' → B'+(j+1)+
+      '</b><em>'+(error>0?"+":"")+exact(error)+' ms</em>';
+  }
+}
+function compareAt(index,which) {
+  if(!isComparing() || isSummary())return;
+  diffPage=clamp(index,0,diffs.length-1);choice=which;
+  const pair=(choice?report.stability.alternative:report.optimal.pairs)[diffs[diffPage]];
+  clearLocation();filter="all";
+  located=pair[0];page=Math.floor(located/pageSize);rowPage=Math.floor(located/tableSize);
+  if(!$("locate").hidden)$("line").value=report.left[located].line;
+  updatePolicy();
 }
 function pager(id,pages,index) {
   const el=$(id);el.hidden=pages<=1;
@@ -342,18 +421,20 @@ function draw() {
   for(const i of a) {
     const pair=byA[i]; if(!pair)continue;
     const [,j,error]=pair, p=A.pos.get(i),q=B.pos.get(j),hot=uses[j]>1;
-    const color=hot?"#d8612c":"#048275";
+    const flexible=optionsByA[i]>1;
+    const color=hot?"#d8612c":flexible?"#7054b5":"#048275";
     const path="M"+p+" "+y1+" C"+p+" "+(y1+(y2-y1)*.4)+" "+q+" "+(y2-(y2-y1)*.4)+" "+q+" "+y2;
-    const info="A"+(i+1)+" → B"+(j+1)+"　Δt "+signed(error)+" ms\n原始行号　"+L[i].line+" → "+R[j].line;
+    const info="A"+(i+1)+" → B"+(j+1)+"　Δt "+(error>0?"+":"")+exact(error)+" ms\n原始行号　"+L[i].line+" → "+R[j].line+
+      (flexible?"\n可替换，该位置有 "+group(optionsByA[i])+" 种选法":"");
     buf+=focus(i,j,info)+'<path class="link" d="'+path+'" stroke-width="2.6" stroke="'+color+'" fill="none"/><path d="'+path+'" stroke-width="14" stroke="transparent" fill="none"/></g>';
-    if(a.length<=(small?3:7))values.push([(p+q)/2,signed(error),hot]);
+    if(a.length<=(small?3:7))values.push([(p+q)/2,signed(error),hot,flexible]);
   }
   let previous=-Infinity;
-  for(const [px,delta,hot] of values.sort((a,b)=>a[0]-b[0])){
+  for(const [px,delta,hot,flexible] of values.sort((a,b)=>a[0]-b[0])){
     const label=delta+" ms",half=label.length*3.9+6,mid=(y1+y2)/2;
     if(px-half<previous+3||px+half>w-4)continue;
     previous=px+half;
-    buf+='<g pointer-events="none"><rect x="'+(px-half)+'" y="'+(mid-11)+'" width="'+(half*2)+'" height="22" rx="6" fill="'+(hot?"#fff1e5":"#e4f6f1")+'" stroke="'+(hot?"#ffd5bf":"#bce8de")+'"/>'+text(px,mid+4,label,hot?"alert bold":"bold")+"</g>";
+    buf+='<g pointer-events="none"><rect x="'+(px-half)+'" y="'+(mid-11)+'" width="'+(half*2)+'" height="22" rx="6" fill="'+(hot?"#fff1e5":flexible?"#f1edff":"#e4f6f1")+'" stroke="'+(hot?"#ffd5bf":flexible?"#d6cbf1":"#bce8de")+'"/>'+text(px,mid+4,label,hot?"alert bold":flexible?"choice bold":"bold")+"</g>";
   }
   const lastLabel=[-Infinity,-Infinity],lastTime=[-Infinity,-Infinity];
   function node(isA,id) {
@@ -376,7 +457,7 @@ function draw() {
       s+=text(center,y+(isA?-18:24),caption,hot?"bold alert":used?"bold":"");
       lastLabel[track]=center+half;
       const ts=fmt(value)+" ms", dist=ts.length*3.7, tx=clamp(px,dist,w-dist);
-      if((isA?a:b).length<=(small?3:6)&&tx-dist>=lastTime[track]+4) {
+      if((isA?a:b).length<=(small?4:6)&&tx-dist>=lastTime[track]+4) {
         s+=text(tx,y+(isA?-34:39),ts);
         lastTime[track]=tx+dist;
       }
@@ -389,7 +470,7 @@ function draw() {
   drawCurve();
 }
 function drawCurve() {
-  const host=$("spark"),w=host.clientWidth,h=host.clientHeight,arr=report.curve;
+  const host=$("spark"),w=host.clientWidth,h=host.clientHeight,arr=capacity().curve;
   if(!arr.length||!w||!h)return;
   const low=arr[0][0],high=arr[arr.length-1][0];
   const max=Math.max(1,...arr.map(v=>v[1]));
@@ -413,19 +494,21 @@ function showRows(refresh=false) {
   if(refresh){
     rows=[];
     if(filter==="right")uses.forEach((x,j)=>{if(!x)rows.push([-1,j,null])});
+    else if(filter==="changeable")rows=data.pairs.filter(([i])=>optionsByA[i]>1);
     else report.left.forEach((_,i)=>{const p=byA[i];if(!p)rows.push([i,-1,null]);else if(filter==="all"||uses[p[1]]>1)rows.push(p)});
     for(const btn of $("filters").children)btn.setAttribute("aria-pressed",String(btn.dataset.filter===filter));
   }
   const max=Math.max(1,Math.ceil(rows.length/tableSize));rowPage=clamp(rowPage,0,max-1);
   pager("table-pages",max,rowPage);
-  $("row-note").textContent=methods[policy]+" · 共 "+rows.length+" 条 · 行号含表头与注释";
+  $("row-note").textContent=methods[policy]+(isComparing()?(choice?"方案二":"方案一"):"")+" · 共 "+rows.length+" 条 · 行号含表头与注释";
   $("rows").innerHTML=rows.slice(rowPage*tableSize,(rowPage+1)*tableSize).map(([i,j,v])=>{
     const a=report.left[i],b=report.right[j],unpaired=!a||!b,reused=uses[j]>1;
     const reason=policy==="optimal" && a && !b && report.unmatched
       ? (outside.has(i)?"窗口内无候选":"候选被占用") : "未配对";
-    const status=unpaired?reason:reused?"复用 ×"+uses[j]:"已配对";
+    const flexible=!unpaired&&optionsByA[i]>1;
+    const status=unpaired?reason:reused?"复用 ×"+uses[j]:flexible?"可替换":policy==="optimal"?"必选":"已配对";
     const start=i>=0 && i===located?'<tr class="located" aria-current="true">':'<tr>';
-    return start+[a?.line??"—",a?.ns??"—",b?.line??"—",b?.ns??"—",v==null?"—":exact(v)].map(t=>"<td>"+t+"</td>").join("")+'<td><span class="tag '+(unpaired?"idle":reused?"warn":"")+'">'+status+"</span></td></tr>";
+    return start+[a?.line??"—",a?.ns??"—",b?.line??"—",b?.ns??"—",v==null?"—":exact(v)].map(t=>"<td>"+t+"</td>").join("")+'<td><span class="tag '+(unpaired?"idle":reused?"warn":flexible?"choice":"")+'">'+status+"</span></td></tr>";
   }).join("")||'<tr><td colspan="6">当前策略没有此类记录。</td></tr>';
 }
 function download(filename,content,type) {
@@ -435,22 +518,23 @@ function download(filename,content,type) {
   setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
 function exportCsv() {
+  const name=choice?"optimal_alternative":policy;
   const lines=["policy,a_line,a_ns,b_line,b_ns,delta_ms,b_uses,status,tolerance_ms,b_offset_ms"];
   const append=(i,j,v)=>{
     const a=report.left[i],b=report.right[j];
-    lines.push([policy,a?.line,a?.ns,b?.line,b?.ns,v==null?"":exact(v),uses[j],
+    lines.push([name,a?.line,a?.ns,b?.line,b?.ns,v==null?"":exact(v),uses[j],
       !a?"unused_b":!b?"unmatched_a":uses[j]>1?"reuse":"matched",msStr(report.tolerance),msStr(report.offset)].join(","));
   };
   report.left.forEach((_,i)=>{if(byA[i])append(...byA[i]);else append(i,-1,null)});
   uses.forEach((n,j)=>{if(!n)append(-1,j,null)});
-  download("pairscope-"+policy+".csv","\ufeff"+lines.join("\r\n")+"\r\n","text/csv;charset=utf-8");
+  download("pairscope-"+name+".csv","\ufeff"+lines.join("\r\n")+"\r\n","text/csv;charset=utf-8");
 }
 function popup(visible) {
   $("exports").hidden=!visible;
   $("export").setAttribute("aria-expanded",String(visible));
 }
 $("export").onclick=()=>popup($("exports").hidden);
-$("json").onclick=()=>{popup(false);if(!$("export").disabled)download(isSummary()?"pairscope-summary.json":"pairscope.json",JSON.stringify(report,null,2),"application/json")};
+$("json").onclick=()=>{popup(false);if(!$("export").disabled)download(isSummary()?"pairscope-summary.json":isExact()?"pairscope-exact.json":"pairscope.json",JSON.stringify(report,null,2),"application/json")};
 $("csv").onclick=()=>{popup(false);if(!$("export").disabled&&!isSummary())exportCsv()};
 document.addEventListener("click",e=>{if(!e.target.closest(".pop"))popup(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){popup(false);$("hint").hidden=true}});
@@ -539,6 +623,29 @@ $("importer").addEventListener("close",()=>{
   }
 });
 $("example").onchange=e=>load(e.target.value);
+$("exact").onclick=async()=>{
+  const base=report;
+  issue("exact-note","");
+  try {
+    const res=await analyze(source,msStr(base.tolerance),msStr(base.offset),true);
+    if(!res)return;
+    policy="optimal";filter="all";page=rowPage=0;
+    ready(res);
+  } catch(e) {
+    // This optional computation can still exceed the edge budget. The
+    // summary has the same parameters and remains valid for inspection.
+    ready(base);issue("exact-note",e.message+" 已保留摘要，可导出 JSON。");
+  }
+};
+$("back").onclick=()=>{if(isExact())ready(exactBase)};
+$("options").onclick=e=>{
+  const btn=e.target.closest("[data-choice]");
+  if(btn)compareAt(diffPage,Number(btn.dataset.choice));
+};
+$("differences").onclick=e=>{
+  const btn=e.target.closest("button");
+  if(btn)compareAt(diffPage+(btn.classList.contains("next")?1:-1),choice);
+};
 $("strategies").onclick=e=>{const btn=e.target.closest("[data-policy]");if(btn)switchPolicy(btn.dataset.policy)};
 $("finding").onclick=e=>{const btn=e.target.closest("[data-show]");if(btn)switchPolicy(btn.dataset.show)};
 function clearLocation() {
@@ -580,7 +687,7 @@ function adjust(dir){$("offset").value=msStr(clamp((+$("offset").value||0)+dir*n
 $("less").onclick=()=>adjust(-1);$("more").onclick=()=>adjust(1);
 $("reset").onclick=()=>{$("offset").value="0";$("tol").value=source.tol;rangeBase=Number(source.tol);recompute()};
 $("tight").onclick=$("restore").onclick=()=>{
-  $("tol").value=msStr(report.tight_ms);
+  $("tol").value=msStr(capacity().tight_ms);
   recompute(true);
 };
 function activatePoint(e) {

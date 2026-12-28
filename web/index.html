@@ -61,6 +61,7 @@
      <option value="offset">示例 02　固定时差</option>
      <option value="gap">示例 03　丢帧与抖动</option>
      <option value="dense">示例 04　高频采样</option>
+     <option value="ties">示例 05　两个最优解</option>
      <option value="input" id="custom" hidden>我的数据</option>
     </select>
     <svg class="ico small"><use href="#i-chevron"/></svg>
@@ -95,15 +96,37 @@
     <aside id="route" aria-live="polite">
      <svg class="ico"><use href="#i-dot"/></svg>
      <div><strong id="route-title"></strong><p id="route-note"></p>
-      <button id="restore" hidden>应用最小容差，查看配对明细 <svg class="ico small"><use href="#i-right"/></svg></button>
+      <div class="routes">
+       <button id="exact">保持当前容差，求保序最优 <svg class="ico small"><use href="#i-right"/></svg></button>
+       <button id="restore" hidden>应用最小容差，对比三种策略</button>
+      </div>
+      <div id="exact-note" role="alert" hidden></div>
      </div>
     </aside>
    </div>
   </section>
   <section id="timeline" class="panel visual">
+   <div id="exact-info" hidden>
+    <div><h3>原容差下的保序最优</h3><p id="pruning"></p></div>
+    <button id="back" class="quiet"><svg class="ico small"><use href="#i-left"/></svg>返回摘要</button>
+   </div>
    <div class="head">
     <h2><svg class="ico"><use href="#i-wave"/></svg>配对时间线</h2>
-    <div class="key"><span>配对</span><span>复用</span><span>未配对</span></div>
+    <div class="key"><span id="match-key">配对</span><span id="special-key">复用</span><span>未配对</span></div>
+   </div>
+   <div id="decision" hidden>
+    <div class="row">
+     <strong id="stability"></strong>
+     <div id="differences" class="pager" hidden>
+      <button aria-label="上一处差异" class="prev"><svg class="ico"><use href="#i-left"/></svg></button>
+      <span></span><button aria-label="下一处差异" class="next"><svg class="ico"><use href="#i-right"/></svg></button>
+     </div>
+    </div>
+    <p id="compare-note"></p>
+    <div id="options" role="group" aria-label="切换整套保序最优方案">
+     <button data-choice="0" aria-pressed="true"></button>
+     <button data-choice="1" aria-pressed="false"></button>
+    </div>
    </div>
    <div class="body-plot">
     <div id="diagram"></div>
@@ -158,6 +181,7 @@
    </form>
    <div id="filters" class="segmented">
     <button aria-pressed="true" data-filter="all">全部 A 帧</button>
+    <button aria-pressed="false" data-filter="changeable" id="changeable" hidden>可替换</button>
     <button aria-pressed="false" data-filter="issues">异常</button>
     <button aria-pressed="false" data-filter="right">未配对 B 帧</button>
    </div>
@@ -200,9 +224,12 @@
  </dl>
  <h3>时间和单位</h3><p>横轴是相对时间，B 轨已叠加偏移。容差边界也计入候选。Δt 为正，表示校正后的 B 帧更晚。图中 A1、B1 从首条有效记录开始编号，悬停可查源文件行号。</p>
  <h3>最小容差</h3><p>曲线下方给出保持当前保序最优配对数所需的最小容差。点选后会切换到保序最优，并以这个精确值重新配对。配对数量不变，具体对应的帧可能改变。</p>
- <h3>高频采样与摘要</h3><p>试选示例 04。两路每隔 100 μs 采样，B 轨晚 1 至 12 μs。容差放宽到 3 ms 后，一个 A 帧身边会出现许多候选 B 帧。超过 50 万个候选组合时只计算最大配对数、最小容差和曲线。应用最小容差可保留示例中的 10,000 对并恢复明细。在明细中输入 A 轨源文件行号，时间线和表格会一起跳转。</p>
- <p>若最小容差下仍超过上限，可按采集会话分段检查。分段可能排除跨段配对。摘要 JSON 不含原始时间戳、逐行配对或误差最优性结论。</p>
- <h3>导出与隐私</h3><p>导出 CSV 可复核每条配对和未匹配帧，JSON 保留全部策略结果。纳秒时间戳在表格软件中应以文本格式导入，避免长整数被自动舍入。刷新页面会清除本次输入。</p>
+ <h3>高频采样与摘要</h3><p>试选示例 04。两路每隔 100 μs 采样，B 轨晚 1 至 12 μs。容差为 3 ms 时，有 599,100 个候选组合。超过 50 万个候选时，先展示数量摘要。</p>
+ <p>保持当前容差求解时，先排除无法达到最大配对数的组合，剩余候选在上限内即可恢复保序最优明细。示例中只需检查 10,000 个候选。想比较三种策略，可以返回摘要并应用最小容差。两种方式都保留配对数量，具体配对可能不同。</p>
+ <p>若两种方法都超限，可按独立采集会话分段检查。分段可能排除跨段配对。在明细中输入 A 轨源文件行号，时间线和表格会一起跳转。</p>
+ <h3>最优解是否唯一</h3><p>在示例 05 中，A2 距离 B2 和 B3 都是 1 ms。切换两套方案，观察连线和未配对帧的变化。配对数量和绝对偏差总和相同时，所有保序最优方案都包含的配对标为“必选”，其余标为“可替换”。这些结论只针对当前时间戳和参数，无法确认哪一帧记录了同一事件。</p>
+ <p>有多种最优方案时，界面展示其中两套，逐处比较它们的差异。各个位置的选项可能相互制约，不能随意拼接。明细筛选覆盖当前方案中的所有可替换配对。</p>
+ <h3>导出与隐私</h3><p>CSV 导出当前显示方案和未配对帧。JSON 保留本次计算的全部结果，包括可用的另一套最优方案。原容差精确求解只计算保序最优，摘要仅包含数量统计，均不含最近邻和贪心结果。纳秒时间戳在表格软件中应以文本格式导入，避免长整数被自动舍入。刷新页面会清除本次输入。</p>
  </div>
 </dialog>
 </body>
