@@ -1,13 +1,40 @@
-# PairScope · 一帧能用几次，配对有多确定？
+# PairScope · 时差再变多少，配对就会改变？
 
-用 MoonBit 为两路有序时间戳做一对一配对。给定容差，先尽量多配，再让总绝对时差最小。**当好几种配法同样好时，指出哪些帧始终配在一起，哪些需要回看原始数据。** 支持有共同时间基准或已知固定偏移的采样。
+**[打开复核工具](https://creamy-cakey.github.io/pairscope/review.html) · [下载离线包](https://creamy-cakey.github.io/pairscope/PairScope-kit.zip) · [事件评估](https://creamy-cakey.github.io/pairscope/#zh) · [双流配对](https://creamy-cakey.github.io/pairscope/PairScope.html) · [English](docs/quickstart.md)**
 
-**[在线评估事件](https://creamy-cakey.github.io/pairscope/#zh) · [双流配对工作台](https://creamy-cakey.github.io/pairscope/PairScope.html) · [下载离线包](https://creamy-cakey.github.io/pairscope/PairScope-kit.zip) · [English quick start](docs/quickstart.md)**
+一条轨迹记录可以配到早 4.997 ms 的参考帧，也可以配到晚 5.003 ms 的下一帧。前者是唯一最优解。可当两条时差各允许变化 3 微秒，结果就能打平。
 
-页面打开就能试，不用注册。计算在浏览器本地完成。想比较检测器、核对人工标注或接入数据流水线，可直接从下面任一行开始。
+这是[公开的 fr1_xyz 轨迹](bench/margins/README.md)里的实际时间差。按 ±20 ms 配到的 786 对在原始时间下全都唯一。再给每个时差 ±0.5 ms 的不确定范围，只有 704 对能在所有允许的情形下保持必选。
+
+PairScope 用 MoonBit 处理两列有序时间戳。每行最多用一次，先配到最多，再让总绝对时差最小。对每一对，程序同时回答两个问题。
+
+- **如果这对不能用，连带改配要多付多少代价？** 一次双向计算求出全部替换代价。选一对即可还原避开它的完整最优方案。
+- **计时有误差时，哪几对还能放心留下？** 考虑候选进入和离开窗口，给出稳定证明、可重放的变化反例，或标记待定。只把已证明稳定的配对导出到 CSV。
+
+### 30 秒复现实验
+
+打开[连锁改配](https://creamy-cakey.github.io/pairscope/review.html)，看橙线 A2 → B2。禁用它后，紫色虚线显示 **4 对一起改配，总误差只增加 0.1 ms**。把相对误差从 0.05 调到 0.01 ms，稳定配对从 3 对变为 7 对。再选“错位一帧”，观察为什么稳定仍然可能认错对象。
+
+![合成触发序列中的连锁改配，禁止第二对导致连续四个位置变化](docs/review.png)
+
+### 怎么验证
+
+| 检查 | 本次结果 |
+|---|---|
+| [替换代价与反例](docs/margins.md) | 利用最大链中的唯一名次归并禁边结果。两列相差一行且能保证配满短侧时，[两次线性扫描](docs/one-skip.md)可精确判定误差下哪些对仍必选。 |
+| [逐对重算对照](bench/replacement/README.md) | 2,048 对的交织序列，本机中位数一次报告 3.99 ms，逐对禁用重算 157.40 ms。128 对时重算基线略快。 |
+| [公开轨迹与模拟](bench/margins/README.md) | 17 份输入的 42,164 对逐一禁用重算。模拟强抖动时，同样保留 11,351 对，按替换代价筛选留下 548 对错配，按时差大小筛选留下 903 对。 |
+| [多行缺失](docs/validation.md) | 另一批压力样本的 144,020 对中，23,894 对被证实稳定，117,209 对有变化反例，2,917 对待定。 |
+
+**先校时，再做关联。** 在已知身份的错时模拟里，B 整体晚 33 ms，所有 2,820 个匹配都稳定且都认错了对象。时差的一致性无法验证事件身份、时钟漂移或内容。
+
+### 接到自己的数据上
+
+三种页面都在浏览器本地计算，不用注册。CSV 命令行可批量运行，以下示例另含按任务整理的复算与接入方法。
 
 | 要解决的问题 | 可复查的结果 | 证据来源 |
 |---|---|---|
+| [两份 TUM 轨迹怎样逐行对齐？](integrations/tum/README.md) | 直接读取原始位姿，导出两份同序记录、源行清单和摘要。fr1_xyz 用稳定性与 2 ms 代价门槛筛选后保留 618 对 | 公开轨迹读写回测 |
 | [挥杆漏检还是抢错了标注？](integrations/swings/README.md) | 先选最近的一对会漏掉一次。分场次、分有效观测段比较两套检测结果 | 合成回归样例，含 Python 接口 |
 | [同一次 P 波到时能得两分吗？](bench/events/README.md) | ±500 ms 时混合台站得到 98 对，30 对跨台站或通道。分组重算得到 91 对 | 公开标注和拾取结果 |
 | [标注员是否认出了同一次变化？](bench/changes/README.md) | 容差为 5 个采样点时，37 条实际序列的 370 组比较中有 11 组存在等优配法 | TCPD 人工标注，另列 5 条质控序列 |
@@ -25,6 +52,8 @@
 
 ### 一分钟体验
 
+**配对复核**　离线包解压后打开 `review.html`，选择示例 02。把相对误差由 0.003 ms 减少 1 ns，观察“可变”变为“稳定”。[MoonBit 接口与导出格式](docs/margins.md)包含相同案例。
+
 **事件评估**　打开[挥杆示例](https://creamy-cakey.github.io/pairscope/#zh)。把容差从 1,400 ms 改成 1,200 ms，命中从 3 次降到 2 次。再换成地震到时，收紧容差，看原来争用一条标注的两次检测如何同时落到窗口外。
 
 **双流配对**　进入[工作台](https://creamy-cakey.github.io/pairscope/PairScope.html)，或解压离线包后打开 `PairScope.html`。离线事件评估入口为 `index.html`。
@@ -35,7 +64,7 @@
 
 ![同一份记录的两种配法。中间可换，首尾必选](docs/choices.png)
 
-**版本**　上述功能以 GitHub 主分支 0.4.0 源码为准。Mooncakes 已发布的 0.1.0 不含摘要、精确裁剪、等优分析和事件计分。复现时请从本仓库构建或使用离线包。
+**版本**　上述功能以 GitHub 主分支 0.5.0 源码为准。Mooncakes 已发布的 0.1.0 不含摘要、精确裁剪、等优分析、事件计分和配对复核。复现时请从本仓库构建或使用离线包。
 
 ## 四个数字就能复现
 
@@ -84,7 +113,7 @@ node tools/build.mjs
 node tools/offline.mjs
 ```
 
-MoonBit 示例打印两次右侧索引 0、保序索引 0 → 0 与 1 → 1、最小窗口 3000000 ns，以及两个窗口下的候选数。最后两条命令把同一个引擎编译成 JS，生成可双击打开的 **`dist/PairScope.html`**。支持离线使用，页面不向服务器传输文件。也可以直接打开构建后的 `web/index.html`。
+MoonBit 示例打印两次右侧索引 0、保序索引 0 → 0 与 1 → 1、最小窗口 3000000 ns，以及两个窗口下的候选数。最后两条命令将同一个引擎编译成 JS。双击 `dist/review.html` 复核配对，`dist/PairScope.html` 比较策略，`dist/index.html` 评估事件。支持离线使用，页面不向服务器传输文件。也可以直接打开构建后的 `web/index.html`。
 
 - 先选“独立最近邻”，看两条橙线汇合。切换“保序最优”，点击最小容差按钮，再向左降低容差。
 - 选“固定时差”，把 B 轨偏移设为 −3 ms。示例中 B 晚到的 3 ms 被抵消，两路重新匹配。
@@ -160,6 +189,10 @@ node qa/verify-summary.mjs --self-test
 node qa/summary.mjs
 node qa/cli.mjs
 node qa/events.mjs
+node qa/margins.mjs --stress
+node qa/multi.cjs
+node bench/replacement/run.mjs --quick
+python3 -B integrations/tum/test_join.py
 python3 -B integrations/swings/test_score.py
 python3 -B bench/events/check.py
 python3 -B tools/trial.py

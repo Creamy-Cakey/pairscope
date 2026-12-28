@@ -20,7 +20,8 @@
 </nav></header>
 <main class="wrap">
 <div class="intro"><h1 data-en="Which detections count?" data-zh="哪些检测算命中？"></h1>
-<p data-en="Match each reference at most once. Keep the most pairs, then minimize total absolute delay." data-zh="每条标注最多匹配一次。先保留最多的事件对，再让总绝对时差最小。"></p></div>
+<p data-en="Match each reference at most once. Keep the most pairs, then minimize total absolute delay." data-zh="每条标注最多匹配一次。先保留最多的事件对，再让总绝对时差最小。"></p>
+<a id="review" href="review.html" data-en="Test a match under timing uncertainty →" data-zh="试一试计时误差会改变哪些配对 →"></a></div>
 <div class="modes" id="modes" role="group" aria-label="Examples">
 <button data-demo="swing" data-en="Swing detector" data-zh="挥杆检测"></button>
 <button data-demo="quake" data-en="Seismic picks" data-zh="地震到时"></button>
@@ -63,6 +64,6 @@
 <p data-en="Precision = TP / detections. Recall = TP / references. F1 = 2 TP / (references + detections). A dash means an undefined ratio. Quantiles use nearest rank on one selected optimum. Alternative matches can change which rows are flagged or their delays." data-zh="精确率为命中数除以检测数，召回率为命中数除以标注数，F1 为两倍命中数除以两侧总数。分母为零时显示横线。分位数取向上取整的名次。若存在多个等优解，延迟和具体未匹配行可能随方案改变。"></p>
 <p data-en="Use only comparable clocks. No drift estimation, FIT decoding or event classification. Limits per list: 50,000 rows, 16 MiB. Exact alignment stops above 500,000 candidates after rank pruning. JSON includes row numbers and time differences. Review it before sharing." data-zh="仅适用于可比较的时钟。工具不估计漂移，不解码 FIT，也不判定事件类别。每侧最多 5 万条、16 MiB，裁剪后超过 50 万候选时停止。JSON 含行号和时间差，分享前请检查。"></p>
 </details>
-<footer><span>PairScope 0.4.0 · MoonBit</span><a href="https://github.com/Creamy-Cakey/pairscope" rel="noreferrer">GitHub ↗</a>
+<footer><span>PairScope 0.5.0 · MoonBit</span><a href="review.html" data-en="Review stability ↗" data-zh="复核配对稳定性 ↗"></a><a href="https://github.com/Creamy-Cakey/pairscope" rel="noreferrer">GitHub ↗</a>
 <a href="https://github.com/Creamy-Cakey/pairscope/issues/new?template=field-test.yml" rel="noreferrer" data-en="Share feedback without raw data ↗" data-zh="只反馈体验，不附原始数据 ↗"></a></footer>
 </main></body></html>

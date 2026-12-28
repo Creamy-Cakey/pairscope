@@ -2,7 +2,23 @@
 
 PairScope is a MoonBit library for aligning two sorted timestamp streams with a known clock offset. It maximizes the number of disjoint, order-preserving pairs, then minimizes the sum of absolute time differences. It also checks whether the selected rows are forced across all optima. It cannot infer physical synchronization or clock drift.
 
-The examples below use the **0.4.0 source tree**. The published 0.1.0 package predates these diagnostics.
+The examples below use the **0.5.0 source tree**. The published 0.1.0 package predates these diagnostics.
+
+## How much does the next best match cost?
+
+Open [Review matches](https://creamy-cakey.github.io/pairscope/review.html#en). In the synthetic cascade, excluding the second pair changes four matches but costs only 0.1 ms in total. Try reducing relative uncertainty from 0.05 to 0.01 ms. Seven of nine pairs now survive every allowed perturbation, up from three.
+
+```sh
+node tools/build.mjs
+node bin/margins.mjs examples/trigger.csv examples/camera.csv --tolerance 2 --jitter 0.1 --rank 2
+node bin/margins.mjs examples/trigger.csv examples/camera.csv --tolerance 2 --jitter 0.1 --format accepted
+```
+
+Skip the build in the extracted offline kit. Each JSON row contains two one-based source lines, a signed residual and the minimum cost increase when banning that pair at fixed cardinality. Costs and delays are integer nanosecond strings. A null margin means losing one match is unavoidable. The optional witness is the full cheapest replacement path.
+
+For each edge allow independent delay changes of ±J ms at fixed row order, including eligibility changes. The `certified` flags guarantee membership in every optimum under this model. A decided rejection has a counterexample. For positive J and the requested rank, lower absolute delays on the scenario's named pairs by J, floored at zero, and raise all other absolute delays in the given block by J. Reapply the window. A false `decided` flag means unresolved. Exporting accepted rows excludes both variable and unresolved pairs. A wrong clock can still give stable but incorrect physical associations.
+
+[Method](margins.md) · [TUM trajectory export](../integrations/tum/README.md) · [Performance](../bench/replacement/README.md)
 
 Try [event scoring](https://creamy-cakey.github.io/pairscope/#swing) or [download the offline kit](https://creamy-cakey.github.io/pairscope/PairScope-kit.zip). Open `index.html` from the extracted folder. For [multi-session swing evaluation](../integrations/swings/README.md), run `python3 integrations/swings/score.py` there with Python 3.9+ and Node.js 20+. The [event guide](events.md) explains scoring, batching, and the difference between an empty recording and missing data.
 

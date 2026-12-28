@@ -22,4 +22,5 @@ function bundle(input,style,app,output) {
 }
 bundle('index.html','style.css','ui.js','PairScope.html')
 bundle('events.html','events.css','events.js','index.html')
+bundle('review.html','review.css','review.js','review.html')
 

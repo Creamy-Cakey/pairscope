@@ -24,6 +24,7 @@ function labels(){
   document.documentElement.lang=zh?'zh-CN':'en'
   document.querySelectorAll('[data-en]').forEach(e=>e.textContent=zh?e.dataset.zh:e.dataset.en)
   text('lang',zh?'English':'中文')
+  $('review').href='review.html'+(zh?'':'#en')
   text('first',active==='ticks'?tr('A · Rater 1','A · 标注员 1'):tr('A · Reference','A · 参考标注'))
   text('second',active==='ticks'?tr('B · Rater 2','B · 标注员 2'):tr('B · Detections','B · 检测结果'))
   document.querySelectorAll('[data-demo]').forEach(e=>e.setAttribute('aria-pressed',e.dataset.demo===active))

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src blob:; img-src data:; form-action 'none'; base-uri 'none'">
+<title>PairScope · 配对复核</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="review.css">
+<script defer src="engine.js"></script>
+<script defer src="review.js"></script>
+</head>
+<body>
+<header><nav class="wrap">
+<strong><svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#006b5c"/><path d="M9 10h18M9 26h18" stroke="#9bf5d6" stroke-width="2.25" stroke-linecap="round"/><g fill="white"><path d="m9 10 8 16m2-16 8 16" stroke="white" stroke-width="2.2"/><circle cx="9" cy="10" r="3"/><circle cx="19" cy="10" r="3"/><circle cx="17" cy="26" r="3"/><circle cx="27" cy="26" r="3"/></g></svg>PairScope</strong>
+<span class="badge">0.5.0</span><a href="index.html" id="events" data-t="事件评估|Event scoring"></a>
+<a href="PairScope.html" id="frames" data-t="双流工作台|Frame alignment"></a><button id="lang"></button>
+</nav></header>
+<main class="wrap">
+<div class="intro"><div><h1 data-t="这一对，换得掉吗？|Can this match be replaced?"></h1>
+<p data-t="禁用一对，看哪些记录要改配。再加入相对计时误差，检查谁仍然必选。|Remove one pair, see what moves, then test stability under timing uncertainty."></p></div>
+<div class="outputs"><button id="save" data-t="↓  复核报告|↓  JSON report" disabled></button><button id="export" class="primary" data-t="↓  导出稳定配对|↓  Stable pairs" disabled></button></div></div>
+<section class="settings">
+<div class="settingsTop"><label><span data-t="输入记录|Input"></span><select id="sample"><option value="train" data-t="01　连锁改配|01　Cascade"></option><option value="micro" data-t="02　六微秒之差|02　Six microseconds"></option><option value="gap" data-t="03　边界进出|03　Window edge"></option><option value="shift" data-t="04　错位一帧|04　One frame late"></option><option value="own" data-t="自定义记录|My files"></option></select></label>
+<button id="edit" data-t="查看 / 导入 CSV|View / import CSV"></button>
+<label><span data-t="输入单位|Unit"></span><select id="unit"><option>ms</option><option>ns</option><option>us</option><option>s</option></select></label>
+<label><span data-t="容差 ± ms|Window ± ms"></span><input id="tol" inputmode="decimal"></label>
+<label><span data-t="B 偏移 ms|B shift ms"></span><input id="off"></label>
+<label class="focus"><span data-t="相对误差 ± ms|Uncertainty ± ms"></span><input id="jitter" inputmode="decimal"></label>
+<button class="primary" id="run" data-t="重新计算 →|Recompute →"></button></div>
+<div id="import" hidden><div class="lists"><label>A <input type="file" id="af" accept=".csv,.txt"><textarea id="a" spellcheck="false" aria-label="A"></textarea></label>
+<label>B <input type="file" id="bf" accept=".csv,.txt"><textarea id="b" spellcheck="false" aria-label="B"></textarea></label></div>
+<p data-t="每侧最多 5 万条、16 MiB。按时间非降序排列，每行一个数，CSV 读取首列。请分别处理不同设备组与场次。|Up to 50,000 sorted entries and 16 MiB per stream. One value per line or first CSV column. Separate recordings and sensor groups first."></p></div>
+<div class="hint"><span id="tip"></span><div id="shortcuts"></div></div>
+</section>
+<div id="message" role="status"></div>
+<div id="report" hidden>
+<div class="stats" id="stats"></div>
+<div class="workspace">
+<section class="inspect"><div class="panelHead"><h2 id="target"></h2><span id="flag"></span></div>
+<div id="diagram"></div>
+<div id="costs"></div>
+<p id="verdict"></p>
+<details id="explanation"><summary data-t="误差能怎样改变结果？|What changes under uncertainty?"></summary><p id="proof"></p></details>
+</section>
+<section class="list"><div class="panelHead"><h2 data-t="逐对复核|Inspect pairs"></h2>
+<select id="filter" aria-label="Filter"><option value="all" data-t="全部|All"></option><option value="variable" data-t="可变|Variable"></option><option value="fixed" data-t="稳定|Stable"></option><option value="unknown" data-t="待定|Unresolved"></option></select></div>
+<div class="row labels"><span data-t="源行|Rows"></span><span data-t="偏差|Delay"></span><span data-t="替换代价|Margin"></span><span data-t="结论|Status"></span></div>
+<div id="table"></div><div id="paging"><button id="prev" aria-label="Previous">←</button><span id="pages"></span><button id="next" aria-label="Next">→</button></div>
+</section></div></div>
+<section class="notes"><h2 data-t="怎样使用这些结论|Using the results"></h2><div id="guide"></div></section>
+<footer><span data-t="仅在本机计算 · 导出含源行号与时间差|Local processing · Exports include row numbers and time differences"></span>
+<a href="https://github.com/Creamy-Cakey/pairscope/blob/main/docs/margins.md" data-t="方法与局限 ↗|Methods ↗"></a>
+<a href="https://github.com/Creamy-Cakey/pairscope/tree/main/bench/margins" data-t="实验复算 ↗|Reproduce ↗"></a></footer>
+</main></body></html>

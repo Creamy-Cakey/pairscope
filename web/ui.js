@@ -733,6 +733,7 @@ if(window.ResizeObserver){
 else window.addEventListener("resize",draw);
 if(location.protocol==="https:" || location.protocol==="http:"){
   $("events-link").hidden=false;
+  $("review-link").hidden=false;
   $("events-link").href=location.pathname.endsWith("/web/index.html")?"events.html#zh":"index.html#zh";
 }
 load("reuse");

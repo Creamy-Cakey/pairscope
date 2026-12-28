@@ -15,5 +15,7 @@ PairScope 的时间解析、候选生成、匹配、反向容量查询、覆盖�
 | [ORB-SLAM2](https://github.com/raulmur/ORB_SLAM2) | 项目按 GPLv3 发布。仅使用外部关联表中的两列时间戳做复核。仓库不含源码、图片或原表，复现者自行从原地址获取。固定修订和文件摘要见 [实验说明](../bench/README.md)。 |
 | [MoonBit 工具链](https://www.moonbitlang.com/download) 和 [setup-moonbit](https://github.com/moonbit-community/setup-moonbit) | 使用官方工程模板采用的 CI 安装步骤。工具链与安装器均不随仓库分发。 |
 
-SVG 图标和时间轴直接由代码绘制。截图使用项目自带的合成示例，未加载网络图片或在线字体。引擎的匹配规则由本项目独立定义，尤其应注意窗口包含两端，且平局使用稳定的行次序。
+SVG 图标和时间轴直接由代码绘制。截图使用项目自带的合成示例，未加载网络图片或在线字体。复核页的六微秒案例仅用两个相对时间差重现 fr1_xyz 中的近似平局。[TUM 示例](../integrations/tum/README.md)从用户指定的本地文件保留整行位姿，仓库不随附这些原始轨迹。引擎的匹配规则由本项目独立定义，尤其应注意窗口包含两端，且平局使用稳定的行次序。
+
+逐对禁用和最有利情形的已有研究、项目特定的递推与保守边界见[方法说明](margins.md)。测试设计参考 [floating](https://github.com/Luna-Flow/floating/blob/main/justfile) 将随机差分、重放和反例缩小结合的做法。未复制其实现。
 

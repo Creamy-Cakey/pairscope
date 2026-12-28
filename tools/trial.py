@@ -8,16 +8,17 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-PAGES = ("index.html", "PairScope.html")
+PAGES = ("index.html", "PairScope.html", "review.html")
 KIT = "PairScope-kit.zip"
 # Exact paths, including generated files. Do not sweep data directories into a release.
 FILES = (
-    "bin/events.mjs", "bin/input.mjs", "bin/pairscope.mjs", "web/engine.js",
+    "bin/events.mjs", "bin/input.mjs", "bin/pairscope.mjs", "bin/margins.mjs", "web/engine.js",
     "LICENSE", "licenses/MoonBit-Core-LICENSE", "licenses/MoonBit-Core-NOTICE",
     "qa/verify.mjs", "qa/verify-summary.mjs",
     "examples/camera.csv", "examples/depth.csv", "examples/rgb.csv", "examples/trigger.csv",
     "integrations/swings/README.md", "integrations/swings/demo.json",
     "integrations/swings/score.py", "integrations/swings/test_score.py",
+    "integrations/tum/README.md", "integrations/tum/join.py", "integrations/tum/test_join.py",
     "bench/events/sample/reference.csv", "bench/events/sample/detections.csv",
 )
 
@@ -52,6 +53,7 @@ def smoke_test(archive):
         def run(*args, data=None):
             return subprocess.check_output(args, input=data, cwd=temp, timeout=45)
 
+        run(sys.executable, "-B", "integrations/tum/test_join.py")
         example = json.loads(run(sys.executable, "-B", "integrations/swings/score.py", "--json"))
         totals = {(r["model"], r["tolerance_ms"]): (r["tp"], r["fp"], r["fn"])
                   for r in example["summary"] if r["session"] is None}
@@ -59,6 +61,11 @@ def smoke_test(archive):
         event = json.loads(run("node", "bin/events.mjs", "bench/events/sample/reference.csv",
                                "bench/events/sample/detections.csv", "--tolerance", "2000"))
         check(event["tp"] == 1 and event["contested"] == [6], "Event scoring regression")
+        review = json.loads(run("node", "bin/margins.mjs", "examples/trigger.csv",
+                                "examples/camera.csv", "--tolerance", "2", "--jitter", "0.1",
+                                "--rank", "2"))
+        check(review["certified"] == [True, False, True] and review["rows"][1][3] == "0" and
+              review["scenario"] and review["witness"], "Uncertainty regression")
         report = run("node", "bin/pairscope.mjs", "examples/rgb.csv", "examples/depth.csv",
                      "--format", "json")
         run("node", "qa/verify.mjs", "--strict", "-", data=report)
@@ -83,7 +90,7 @@ def main():
                 if name in PAGES:
                     (stage / name).write_bytes(data)
         smoke_test(stage / KIT)
-        for name in (KIT, "PairScope.html", "index.html"):
+        for name in (KIT, "PairScope.html", "review.html", "index.html"):
             (stage / name).replace(site / name)
     check({p.name for p in site.iterdir()} == public, "Unexpected Pages payload")
     print(f"Offline kit verified, {len(FILES) + len(PAGES)} files. Staged {', '.join(sorted(public))}.")

@@ -40,7 +40,11 @@ jobs:
           node qa/summary.mjs
           node qa/cli.mjs
           node qa/events.mjs
+          node qa/margins.mjs --stress
+          node qa/multi.cjs
+          node bench/replacement/run.mjs --quick
           python3 -B integrations/swings/test_score.py
+          python3 -B integrations/tum/test_join.py
           python3 -B bench/events/check.py
           node qa/verify.mjs --self-test
           node qa/verify-summary.mjs --self-test
@@ -60,6 +64,7 @@ jobs:
         run: |
           python -m pip install pandas==3.0.1 scipy==1.17.1
           python -B bench/field/check.py "$RUNNER_TEMP/pairscope-field" --download
+          python -B bench/margins/check.py "$RUNNER_TEMP/pairscope-field"
           python -B bench/changes/check.py --download
           python -B bench/events/check.py "$RUNNER_TEMP/pairscope-events" --download
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
