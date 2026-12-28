@@ -1,5 +1,13 @@
 name: PairScope checks
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      field:
+        description: Replay public trajectories against pandas and SciPy (requires network)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -24,6 +32,7 @@ jobs:
           moon coverage analyze -p Creamy-Cakey/pairscope
           moon run cmd/example --target wasm-gc
           moon package --list
+          python3 qa/consumer.py
       - name: Compiled engine, independent references and interface contracts
         run: |
           node tools/build.mjs
@@ -33,9 +42,20 @@ jobs:
           node qa/verify.mjs --self-test
           node qa/verify-summary.mjs --self-test
           node bin/pairscope.mjs examples/rgb.csv examples/depth.csv --format json | node qa/verify.mjs -
+          node bin/pairscope.mjs examples/trigger.csv examples/camera.csv --exact --tolerance 1 --format json | node qa/verify.mjs --strict -
           node bench/scale.mjs
           node bench/dense.mjs
+          node bench/exact.mjs
           node tools/offline.mjs
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'workflow_dispatch' && inputs.field
+        with:
+          python-version: '3.12'
+      - name: Optional independent trajectory benchmark
+        if: github.event_name == 'workflow_dispatch' && inputs.field
+        run: |
+          python -m pip install pandas==3.0.1 scipy==1.17.1
+          python -B bench/field/check.py "$RUNNER_TEMP/pairscope-field" --download
       - uses: actions/upload-artifact@v4
         with:
           name: PairScope-offline

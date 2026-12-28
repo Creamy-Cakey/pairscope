@@ -1,0 +1,55 @@
+# PairScope · which pairs are actually determined?
+
+PairScope is a MoonBit library for aligning two sorted timestamp streams with a known clock offset. It maximizes the number of disjoint, order-preserving pairs, then minimizes the sum of absolute time differences. It also checks whether the selected rows are forced across all optima. It cannot infer physical synchronization or clock drift.
+
+The examples below use the **0.3.0 source tree**. The published 0.1.0 package predates these diagnostics.
+
+## Try an ambiguous trigger
+
+With triggers at 0, 10 and 20 ms and frames at 0, 9, 11 and 20 ms, a 1 ms tolerance permits two equally good choices for the middle trigger. Both alignments have three pairs and a total error of 1 ms.
+
+```sh
+moon test --target js,wasm-gc,wasm
+moon run cmd/example --target wasm-gc
+node tools/build.mjs
+node bin/pairscope.mjs examples/trigger.csv examples/camera.csv --tolerance 1 --exact --format json | node qa/verify.mjs --strict -
+```
+
+Use the MoonBit toolchain and Node 20+. No npm packages are required. Run `node tools/offline.mjs` for the offline Chinese-language workbench, then open `dist/PairScope.html` and choose example 05.
+
+## Use the library
+
+Import `"Creamy-Cakey/pairscope" @align` in your package. Within a function handling `@align.AuditError`, pass nondecreasing arrays of integer nanoseconds. Here the input unit is nanoseconds, including the tolerance and the offset added to stream B.
+
+```moonbit
+let streams = @align.Series::from_ns([0L, 10L, 20L], [0L, 9L, 11L, 20L])
+let result = streams.align(1L, 0L)
+for rank, pair in result.pairs {
+  if result.stability.choices[rank] == 1 {
+    println("keep A[\{pair.a}] with B[\{pair.b}]")
+  } else {
+    println("review rank \{rank + 1}")
+  }
+}
+```
+
+The library returns zero-based indices. Repeated timestamps retain their row identities. `choices[r]` counts distinct index pairs that occur at rank r in some optimal alignment. The choices at different ranks can constrain one another. A nonempty `alternative` gives one complete second optimum.
+
+To test the packaged API from an independent client, run `moon package --frozen` and `python3 qa/consumer.py`. See the [client code](../qa/consumer.py), [API reference](../pkg.generated.mbti) and [executable example](../cmd/example/main.mbt).
+
+## Choose the right level of detail
+
+| Goal | MoonBit API | CLI behavior |
+|---|---|---|
+| Compare independent nearest, error-first greedy and ordered matching | `compare` | Default, up to 500,000 candidate edges |
+| Preserve the requested tolerance and skip the baselines | `align` | `--exact` budgets edges **after** rank pruning |
+| Recover count and the tightest tolerance even if dense | `summary` | `--auto-summary` switches to aggregate output above the full-report limit |
+| Check count and minimum total error independently | Read the report on another machine | `node qa/verify.mjs --strict report.json` |
+
+In the CLI use `--unit ns|us|ms|s` for timestamps. CLI offsets and tolerances always use decimal milliseconds. Each stream may contain up to 50,000 records. With `--fail-on-ambiguity`, the CLI exits 1 for multiple optima and 2 if the requested check cannot run.
+
+## Evidence
+
+On the two independently stored trajectories for the [fr2_desk sequence](../bench/field/README.md), nearest lookup at ±50 ms found 2,295 matches but used only 2,251 distinct reference rows. Greedy kept 2,275 pairs. Ordered assignment kept 2,281 at a higher total time error. At ±10 ms all three kept 2,174. The [replication script](../bench/field/check.py) checks pandas and SciPy against the CLI and a [fixed snapshot](../bench/field/results.json).
+
+For dense cases, start with the earliest and latest maximum chains. Each edge at rank r must lie between their r-th edges in both coordinates. The resulting per-row bounds can reduce 2.5 billion candidate edges to 50,000 when two streams are fully aligned. The worst case remains quadratic. A band above 500,000 edges returns an explicit error. Run `node bench/exact.mjs` for both the successes and the rejection case.
