@@ -25,7 +25,7 @@ function rand(n) {
 const abs = x => x < 0n ? -x : x
 const better = (a,b) => a[0] === b[0] ? (a[1] <= b[1] ? a : b) : (a[0] > b[0] ? a : b)
 // Literal prefix recurrence. BigInt cost never goes through floating point.
-function dense(a,b,t) {
+function grid(a,b,t) {
   const d = Array.from({length:a.length+1}, () => Array(b.length+1).fill([0,0n]))
   for (let i=1; i<=a.length; i++) for (let j=1; j<=b.length; j++) {
     let best = better(d[i-1][j],d[i][j-1])
@@ -36,7 +36,42 @@ function dense(a,b,t) {
     }
     d[i][j] = best
   }
-  return d[a.length][b.length]
+  return d
+}
+
+function dense(a,b,t) {
+  return grid(a,b,t)[a.length][b.length]
+}
+
+// No sparse traversal, greedy bound, or rank pruning. Try forcing each
+// individual cell between the upper-left and lower-right submatrices.
+function auditRanks(a,b,t,got,exact) {
+  const pre=grid(a,b,t), suf=grid([...a].reverse(),[...b].reverse(),t)
+  const [k,cost]=pre[a.length][b.length], choices=Array(k).fill(0)
+  let participating=0
+  for (let i=0;i<a.length;i++) for (let j=0;j<b.length;j++) {
+    const d=abs(a[i]-b[j])
+    if (d>t) continue
+    const [r,l]=pre[i][j], [s,c]=suf[a.length-i-1][b.length-j-1]
+    if (r+1+s!==k) continue
+    participating++
+    if (l+d+c===cost) choices[r]++
+  }
+  assert.deepEqual(got.stability.choices,choices,'choices at every rank')
+  assert.equal(got.stability.forced_count,choices.filter(x=>x===1).length)
+  assert.equal(exact.mode,'exact',exact.error)
+  assert.equal(exact.edges,got.edges)
+  assert(exact.examined>=participating && exact.examined<=got.edges,'pruning bound')
+  assert.deepEqual(exact.optimal,got.optimal,'same deterministic optimum after pruning')
+  assert.deepEqual(exact.stability,got.stability,'same ambiguity after pruning')
+  const alt=got.stability.alternative
+  if (choices.some(x=>x>1)) {
+    assert.notDeepEqual(alt,got.optimal.pairs)
+    const sums=alt.map(([i,j])=>abs(a[i]-b[j]))
+    const other={...got.optimal,pairs:alt,max:Number(sums.reduce((x,y)=>x>y?x:y,0n))/1e6}
+    assert.deepEqual(auditPairs(other,'optimal',a,b,t),[k,cost])
+    counts.ambiguous++
+  } else assert.deepEqual(alt,[])
 }
 
 // Enumerate every ordered matching, including empty and non-maximal ones.
@@ -119,14 +154,16 @@ function loadEngine() {
   const sandbox={TextEncoder,TextDecoder}
   runInNewContext(source,sandbox,{filename:filename.pathname,timeout:10000})
   assert.equal(typeof sandbox.pairScopeAnalyze,'function','web/engine.js must export pairScopeAnalyze')
-  return (...args) => {
+  const full = (...args) => {
     const result=sandbox.pairScopeAnalyze(...args)
     assert.equal(typeof result,'string','expected serialized JSON')
     return JSON.parse(result)
   }
+  full.exact = (...args) => JSON.parse(sandbox.pairScopeAnalyzeExact(...args))
+  return full
 }
 
-const counts={referenceOnly:checkReferences(),fixed:0,random:0,bruteAgainstEngine:0,curvePoints:0,csv:0,invalid:0}
+const counts={referenceOnly:checkReferences(),fixed:0,random:0,ambiguous:0,bruteAgainstEngine:0,curvePoints:0,csv:0,invalid:0}
 if (opt['self-test']) {
   console.log('Reference check only. No engine loaded.',counts.referenceOnly,'dense vs brute cases passed.')
   process.exit(0)
@@ -164,6 +201,7 @@ function sample(label,a,right,t,shift=0n,unit='ns') {
     }
     const optimum=auditPairs(got.optimal,'optimal',a,b,t)
     assert.deepEqual(optimum,dense(a,b,t),'optimal [count, cost_ns]')
+    auditRanks(a,b,t,got,analyze.exact(...args))
     const ca=new Set(got.cover.a), cb=new Set(got.cover.b)
     assert.equal(ca.size+cb.size,optimum[0],"upper and lower bounds agree")
     const matched=new Set(got.optimal.pairs.map(p=>p[0]))
