@@ -2,6 +2,8 @@
 
 **[打开复核工具](https://creamy-cakey.github.io/pairscope/review.html) · [下载离线包](https://creamy-cakey.github.io/pairscope/PairScope-kit.zip) · [事件评估](https://creamy-cakey.github.io/pairscope/#zh) · [双流配对](https://creamy-cakey.github.io/pairscope/PairScope.html) · [English](docs/quickstart.md)**
 
+**[运行完整源码 0.5.0](#先跑一次)** 可复现下文的稳定性实验。**[Mooncakes 0.1.0](https://mooncakes.io/docs/Creamy-Cakey/pairscope)** 提供基础配对、计数和最小容差查询，可单独运行[已发布版本示例](examples/registry.mbtx)。[两种接入方式](docs/consumer.md) · [持续集成](https://github.com/Creamy-Cakey/pairscope/actions/workflows/check.yml)
+
 一条轨迹记录可以配到早 4.997 ms 的参考帧，也可以配到晚 5.003 ms 的下一帧。前者是唯一最优解。可当两条时差各允许变化 3 微秒，结果就能打平。
 
 这是[公开的 fr1_xyz 轨迹](bench/margins/README.md)里的实际时间差。按 ±20 ms 配到的 786 对在原始时间下全都唯一。再给每个时差 ±0.5 ms 的不确定范围，只有 704 对能在所有允许的情形下保持必选。
@@ -9,7 +11,7 @@
 PairScope 用 MoonBit 处理两列有序时间戳。每行最多用一次，先配到最多，再让总绝对时差最小。对每一对，程序同时回答两个问题。
 
 - **如果这对不能用，连带改配要多付多少代价？** 一次双向计算求出全部替换代价。选一对即可还原避开它的完整最优方案。
-- **计时有误差时，哪几对还能放心留下？** 考虑候选进入和离开窗口，给出稳定证明、可重放的变化反例，或标记待定。只把已证明稳定的配对导出到 CSV。
+- **计时有误差时，哪几对还能放心留下？** 考虑候选进入和离开窗口，给出稳定证明、可重放的变化反例，或标记待定。复核页的稳定配对导出和命令行 `--format accepted` 只保留已证明稳定的配对。`bin/margins.mjs --format csv` 列出全部配对供复核。
 
 ### 30 秒复现实验
 
@@ -64,8 +66,6 @@ PairScope 用 MoonBit 处理两列有序时间戳。每行最多用一次，先�
 
 ![同一份记录的两种配法。中间可换，首尾必选](docs/choices.png)
 
-**版本**　上述功能以 GitHub 主分支 0.5.0 源码为准。Mooncakes 已发布的 0.1.0 不含摘要、精确裁剪、等优分析、事件计分和配对复核。复现时请从本仓库构建或使用离线包。
-
 ## 四个数字就能复现
 
 相机 A 在 0、4 ms 曝光。深度流 B 在 3、7 ms 采样。容差取 ±4 ms。你想给每张图分配一个独立的深度帧。
@@ -103,23 +103,43 @@ PairScope 用 MoonBit 处理两列有序时间戳。每行最多用一次，先�
 
 ## 先跑一次
 
-使用 [MoonBit 官方工具链](https://www.moonbitlang.com/download)，浏览器和批处理入口另需 Node.js 20+。代码不依赖第三方 npm 包。以下命令均在仓库根目录运行。
+安装 [MoonBit 官方工具链](https://www.moonbitlang.com/download)。以下步骤用 `moonc v1.0.0-rc3+59b6157b9` 验证过。库和示例只依赖 MoonBit 标准库。
+
+```sh
+git clone https://github.com/Creamy-Cakey/pairscope.git
+cd pairscope
+moonc -v
+moon run cmd/example --target wasm-gc
+```
+
+[完整预期输出](cmd/example/expected.txt)中，最近邻两次选中右侧索引 0，保序配对分别选中 0 和 1。最小容差是 3000000 ns。最后一组实验的替换代价为 6000 ns，相对误差从 2999 ns 增至 3000 ns 时，稳定配对从 1 对减到 0 对。
+
+**试用 Mooncakes 0.1.0（可选）**　[单文件程序](examples/registry.mbtx)从注册表导入已发布版本，复现上面的基础配对。首次使用需联网更新索引。摘要、精确裁剪、等优分析、事件计分和配对复核需要当前源码或离线包。
+
+```sh
+moon update
+moon run examples/registry.mbtx --target wasm-gc
+```
+
+**检查库并生成离线工具**　以下命令均在仓库根目录运行。最后两步另需 Node.js 20+，无需安装 npm 包。
 
 ```sh
 moon check --target js,wasm-gc,wasm --deny-warn
+moon build --target js,wasm-gc,wasm
 moon test --target js,wasm-gc,wasm
-moon run cmd/example --target wasm-gc
 node tools/build.mjs
 node tools/offline.mjs
 ```
 
-MoonBit 示例打印两次右侧索引 0、保序索引 0 → 0 与 1 → 1、最小窗口 3000000 ns，以及两个窗口下的候选数。最后两条命令将同一个引擎编译成 JS。双击 `dist/review.html` 复核配对，`dist/PairScope.html` 比较策略，`dist/index.html` 评估事件。支持离线使用，页面不向服务器传输文件。也可以直接打开构建后的 `web/index.html`。
+双击 `dist/review.html` 复核配对，`dist/PairScope.html` 比较策略，`dist/index.html` 评估事件。三页均可离线使用，页面不向服务器传输文件。
 
 - 先选“独立最近邻”，看两条橙线汇合。切换“保序最优”，点击最小容差按钮，再向左降低容差。
 - 选“固定时差”，把 B 轨偏移设为 −3 ms。示例中 B 晚到的 3 ms 被抵消，两路重新匹配。
 - 导入自己的两份文件后，可按原始行号查看匹配、无候选和候选冲突，导出当前策略 CSV 或完整 JSON。源时间戳在报告中仍可见，转发前请检查。
 
 ## 从 MoonBit 使用
+
+核心计算在 MoonBit 库内完成。从[时间戳解析](input.mbt)进入[有序配对](matching.mbt)和[精确裁剪](alignment.mbt)，再计算[替换代价](margins.mbt)、[扰动情景](scenarios.mbt)及[事件得分](events.mbt)。浏览器与命令行共用[同一组 MoonBit 导出函数](bridge/export.mbt)。独立对照算法只用于核验。
 
 当前源码的本地模块标识为 `Creamy-Cakey/pairscope`。在同一模块的其他包里按 [示例清单](cmd/example/moon.pkg) 导入根包并起别名 `@align`。下列调用置于可以处理 `AuditError` 的函数内，完整的错误处理见 [可运行示例](cmd/example/main.mbt)。
 
@@ -139,6 +159,8 @@ let first = report.optimal[0] // a = 0, b = 0, residual = 3000000L
 | 给定目标对数反求最小容差 | `Series::tolerance_for` | 精确到纳秒，超过一天仍不可达返回 `None` |
 | 只要准确统计，无需明细 | `Series::summary` | 任意密度均返回强类型 `Summary`，不展开候选图 |
 | 保留原容差，只求最优方案 | `Series::align`、`analyze_exact` | 返回 `Alignment` 或 exact-1.0 JSON，裁剪后仍超限则报错 |
+| 判断计时误差能否改变配对 | `Series::margins`、`Margins::stable_pairs` | 给出逐对替换代价，可单独取出已证明稳定的配对 |
+| 评估事件检测 | `evaluate_events` | 给出命中、误报、漏报及时间偏差，允许空记录 |
 | 查看三种配对、曲线和数量证明 | `Series::compare` | 强类型 `Report` 含配对、误差、最小容差和证书 |
 | 从首列文本读取 | `audit(a, b, unit, tolerance_ms, offset_ms)` | 保留真实文件行号，失败抛出 `AuditError` |
 | 跨语言传输 | `analyze` | JSON 字符串。失败时包含 `error` |
@@ -167,22 +189,31 @@ node bin/pairscope.mjs A.csv B.csv --unit ns --tolerance 3 --auto-summary --form
 node qa/verify-summary.mjs result.json A.csv B.csv --unit ns
 ```
 
-摘要缺少逐行配对和复用统计，超限时如同时请求 CSV 或 `--fail-on-reuse`，CLI 会明确返回 2。摘要核验器只需 Node 和两份原始输入，支持从标准输入读取摘要。完整报告使用下面的核验器。
+摘要缺少逐行配对和复用统计，超限时如同时请求 CSV、`--fail-on-reuse` 或 `--fail-on-ambiguity`，CLI 会明确返回 2。摘要核验器只需 Node 和两份原始输入，支持从标准输入读取摘要。完整报告使用下面的核验器。
 
 `node qa/verify.mjs report.json` **无需编译器和配对引擎**。它检查完整报告中的合法配对与等大的顶点覆盖，证明最大对数。加上 `--strict` 后，独立实现还会复算最小总绝对时差及每个名次的可选数量，检查备选解。精确模式的报告用 `--strict` 核验。它只针对报告里给定的时间戳和参数，无法鉴定日志来源。详见[算法和证据边界](docs/algorithm.md)。
 
 ## 输入约定和边界
 
-- UTF-8，两路各一份。可以是每行一个数，或逗号分隔文本的首列。可选首行字段名 `timestamp`、`t`、`time` 或 `stamp`。忽略空行及 `#` 注释行。只读取首列，支持首列简单双引号，不支持跨行 CSV 字段或科学记数法。
+- UTF-8，两路各一份。命令行每份输入文件上限 16 MiB。支持 LF、CRLF、CR 和混合换行，行号包含空行、表头与注释。可以是每行一个数，或逗号分隔文本的首列。可选首行字段名 `timestamp`、`t`、`time` 或 `stamp`。忽略空行及 `#` 注释行。只读取首列，支持首列简单双引号，不支持跨行 CSV 字段或科学记数法。
 - 两路使用共同单位 `s`、`ms`、`us` 或 `ns`。文本接口和界面的容差与偏移统一用十进制毫秒。每个原始时间戳在 0 到 9×10¹⁸ ns 之间。最多精确到整纳秒，拒绝倒序。回拨前后应分段处理。
 - 候选条件为 `abs(B + offset − A) ≤ tolerance`，包含边界。容差及偏移绝对值均不超过一天，容差非负。每路最多 50,000 条。完整报告最多 500,000 个候选。大输入优先使用本地 Web Worker，改变参数会取消过期计算。大文件只预览开头，计算读取全文。
 - 适用于双相机采样、带独立触发的测试台记录，以及去除重传后两端同类事件的离线复核。先按设备、会话、事件类型分组。允许复用的低频观测可能更适合独立最近邻。时间接近无法证明内容相同、因果关系或真实同步，不估计未知漂移。
 
 ## 独立复现
 
+从刚克隆的仓库根目录直接运行下列命令。环境为 MoonBit、Node.js 20+ 和 Python 3.12，Python 脚本仅用标准库。Windows 下可将 `python3` 换成 `python`。无需先生成引擎或从 Mooncakes 下载包。
+
 ```sh
 moon fmt --check
+moon check --target js,wasm-gc,wasm --deny-warn
+moon build --target js,wasm-gc,wasm
+moon test --target js,wasm-gc,wasm --deny-warn
+moon test --target js,wasm-gc,wasm --release --deny-warn
 moon coverage analyze -p Creamy-Cakey/pairscope
+moon run cmd/example --target wasm-gc
+node tools/build.mjs
+node tools/offline.mjs
 node qa/oracle.mjs --cases 5000 --seed 0xab1234
 node qa/verify.mjs --self-test
 node qa/verify-summary.mjs --self-test

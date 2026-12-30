@@ -2,7 +2,9 @@
 
 PairScope is a MoonBit library for aligning two sorted timestamp streams with a known clock offset. It maximizes the number of disjoint, order-preserving pairs, then minimizes the sum of absolute time differences. It also checks whether the selected rows are forced across all optima. It cannot infer physical synchronization or clock drift.
 
-The examples below use the **0.5.0 source tree**. The published 0.1.0 package predates these diagnostics.
+The examples below use the **0.5.0 source tree**. From a fresh clone, run `moon run cmd/example --target wasm-gc` with the [MoonBit toolchain](https://www.moonbitlang.com/download) (tested with moonc 1.0.0-rc3). Compare the [expected output](../cmd/example/expected.txt).
+
+For the [published 0.1.0 package](https://mooncakes.io/docs/Creamy-Cakey/pairscope), run `moon update` followed by `moon run examples/registry.mbtx --target wasm-gc`. The [standalone script](../examples/registry.mbtx) checks that ordered assignment avoids frame reuse and that the smallest tolerance for both matches is 3000000 ns. The advanced diagnostics below require the source tree or offline kit.
 
 ## How much does the next best match cost?
 

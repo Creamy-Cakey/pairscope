@@ -11,6 +11,31 @@ on:
 permissions:
   contents: read
 jobs:
+  portability:
+    name: MoonBit on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Test both profiles and compare the example output
+        shell: bash
+        run: |
+          moon version --all
+          moon test --target js,wasm-gc,wasm --deny-warn
+          moon test --target js,wasm-gc,wasm --release --deny-warn
+          moon run cmd/example --target wasm-gc > _build/example.txt
+          git diff --no-index --ignore-cr-at-eol cmd/example/expected.txt _build/example.txt
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -29,9 +54,12 @@ jobs:
           moon check --target js,wasm-gc,wasm --deny-warn
           moon build --target js,wasm-gc,wasm
           moon test --target js,wasm-gc,wasm --deny-warn
+          moon test --target js,wasm-gc,wasm --release --deny-warn
           moon coverage analyze -p Creamy-Cakey/pairscope
-          moon run cmd/example --target wasm-gc
-          moon package --list
+          moon run cmd/example --target wasm-gc > _build/example.txt
+          git diff --no-index --ignore-cr-at-eol cmd/example/expected.txt _build/example.txt
+          cat _build/example.txt
+          moon package --frozen
           python3 qa/consumer.py
       - name: Compiled engine, independent references and interface contracts
         run: |
@@ -70,7 +98,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PairScope-offline
-          path: dist/PairScope.html
+          path: dist/site/
           if-no-files-found: error
       - name: Stage only the tested public files
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Creamy-Cakey/pairscope'
@@ -79,7 +107,7 @@ jobs:
           path: dist/site
 
   deploy:
-    needs: check
+    needs: [check, portability]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Creamy-Cakey/pairscope'
     runs-on: ubuntu-latest
     timeout-minutes: 12

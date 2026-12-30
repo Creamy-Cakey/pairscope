@@ -1,0 +1,28 @@
+----
+import {
+  "Creamy-Cakey/pairscope@0.1.0" @align,
+}
+----
+
+// Standalone client of the registry release. All times are in nanoseconds.
+///|
+fn main {
+  try {
+    let streams = @align.Series::from_ns([0L, 4000000L], [3000000L, 7000000L])
+    let report = streams.compare(4000000L, 0L)
+    guard report.nearest[0].b == 0 && report.nearest[1].b == 0 else {
+      abort("expected reuse of B[0]")
+    }
+    guard report.optimal.length() == 2 &&
+      report.optimal[0].b == 0 &&
+      report.optimal[1].b == 1 &&
+      report.tight_ns == 3000000L else {
+      abort("expected two distinct matches at a minimum tolerance of 3 ms")
+    }
+    println("Nearest B indices: \{report.nearest[0].b}, \{report.nearest[1].b}")
+    println("Ordered B indices: \{report.optimal[0].b}, \{report.optimal[1].b}")
+    println("Minimum tolerance: \{report.tight_ns} ns")
+  } catch {
+    @align.Invalid(reason) => abort(reason)
+  }
+}

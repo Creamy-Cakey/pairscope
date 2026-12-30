@@ -34,6 +34,6 @@ fn main {
     println(near.stable_pairs().length())
     println(tie.stable_pairs().length())
   } catch {
-    @align.Invalid(reason) => println(reason)
+    @align.Invalid(reason) => abort(reason)
   }
 }

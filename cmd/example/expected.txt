@@ -1,0 +1,20 @@
+Nearest B indices (zero-based)
+0
+0
+Ordered pairs
+0 -> 0, delta = 3000000 ns
+1 -> 1, delta = 3000000 ns
+Smallest window preserving both pairs
+3000000
+Candidate counts at current and minimum tolerance
+3
+3
+Forced pairs: 2 of 3
+Rank 1: 1 choice(s)
+Rank 2: 2 choice(s)
+Rank 3: 1 choice(s)
+Replacement margin in ns
+6000
+Stable pairs at 2999 ns, then 3000 ns of relative uncertainty
+1
+0

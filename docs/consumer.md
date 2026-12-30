@@ -2,7 +2,33 @@
 
 假设一个 RGB-D 数据集要把彩色图和深度图写成关联表。时间接近的两张深度图可能同样合适。为了避免把任意一种选择当作真值，下游程序只自动保留各个最优解都一致的帧对，其余位置交给人工回看。
 
-## 在独立模块中运行
+## 按需选择版本
+
+| 来源 | 可复现的行为 | 入口 |
+|---|---|---|
+| [Mooncakes 0.1.0](https://mooncakes.io/docs/Creamy-Cakey/pairscope) | 基础配对、计数和最小容差 | [独立脚本](../examples/registry.mbtx) |
+| GitHub 源码 0.5.0 | 上述功能、摘要、精确配对、等优分析、事件评估与稳定性复核 | [可运行示例](../cmd/example/main.mbt) 和下方独立模块 |
+
+### 验证已发布的库
+
+在仓库根目录执行以下命令，也可以只下载 `registry.mbtx` 并在它所在的目录执行 `moon run registry.mbtx --target wasm-gc`。首次使用请联网执行 `moon update`。
+
+```sh
+moon update
+moon run examples/registry.mbtx --target wasm-gc
+```
+
+脚本显式导入 `Creamy-Cakey/pairscope@0.1.0`。两组时间分别为 0、4 ms 和 3、7 ms。最近邻两次使用同一帧，保序方案使用不同帧。脚本检查索引和最小容差，结果不符时会失败。
+
+```text
+Nearest B indices: 0, 0
+Ordered B indices: 0, 1
+Minimum tolerance: 3000000 ns
+```
+
+在自己的 MoonBit 模块根目录运行 `moon add Creamy-Cakey/pairscope@0.1.0`，再在使用处的 `moon.pkg` 中加入 `import { "Creamy-Cakey/pairscope" @align, }`。使用 `@align.Series::from_ns` 构造输入，再调用 `compare`、`count_within` 或 `tolerance_for`。若要调用下文的 `align`，请使用当前源码。
+
+### 在独立模块中运行当前源码
 
 在项目根目录使用已安装的 MoonBit 工具链和 Python 3 执行以下命令。
 
