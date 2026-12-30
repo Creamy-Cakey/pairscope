@@ -115,7 +115,19 @@ fn parse_rows(
   let mut row = 0
   let mut header = false
   let mut prev = -1L
-  for raw in text.split("\n") {
+  // Scan physical lines without copying the input. CRLF counts once.
+  // Bare CR must also end a row, even after a discarded data column.
+  let mut start = 0
+  while start < text.length() {
+    let mut end = start
+    while end < text.length() && text[end] != 10 && text[end] != 13 {
+      end += 1
+    }
+    let raw = text[start:end]
+    start = end + 1
+    if start < text.length() && text[end] == 13 && text[start] == 10 {
+      start += 1
+    }
     row += 1
     let line = raw.trim_start(chars="\u{feff}").trim()
     if line.length() == 0 || line.has_prefix("#") {

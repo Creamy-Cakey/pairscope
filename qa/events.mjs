@@ -59,6 +59,16 @@ test('trigger audit reports original lines, false alarms and missed events witho
   assert.match(report,/signed p50=-1.*absolute p95=1.*tick/)
 })
 
+test('CR-only records count as events with or without a header',()=>{
+  for (const header of ['', 'timestamp,tag\r']) {
+    const a=fixture(header?'header.csv':'plain.csv',header+'0,a\r1,b\r2,c')
+    const b=fixture(header?'mixed.csv':'mixed2.csv','0\n1\r\n2')
+    const r=JSON.parse(invoke([a,b,'--unit','tick','--tolerance','0']).stdout)
+    assert.deepEqual([r.reference,r.tp,r.f1],[3,3,1])
+    assert.deepEqual(r.pairs.map(p=>p[0]),header?[2,3,4]:[1,2,3])
+  }
+})
+
 test('empty, missing and invalid recordings are distinct',()=>{
   const quiet=invoke([empty,empty,'--tolerance=0','--format=text']).stdout
   assert.match(quiet,/precision=—.*recall=—.*F1=—/)

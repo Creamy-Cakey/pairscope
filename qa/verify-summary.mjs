@@ -43,7 +43,7 @@ function stamps(text, unit, label) {
   const places = {s:9, ms:6, us:3, ns:0}[unit]
   const result = []
   let row = 0, header = false
-  for (const [raw] of text.matchAll(/[^\n]*\n?/g)) {
+  for (const [raw] of text.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)) {
     row++
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
@@ -133,6 +133,8 @@ function verify(r, a, rawB) {
 }
 
 function selfTest() {
+  assert.deepEqual(stamps('t\r0,a\r\n1,b\n2,c\r', 'ns', 'A'), [0n,1n,2n])
+  assert.throws(() => stamps('t\r\n2,a\r\r\n1,b', 'ns', 'B'), /第 4 行 时间戳倒退/)
   const a = stamps('\ufefftimestamp,id\r\n# A\r\n' + '"1700000000.1234567890",x\r\n'.repeat(1000), 's', 'A')
   const b = stamps('1700000000123456791\n'.repeat(501), 'ns', 'B')
   const r = {
@@ -155,7 +157,7 @@ function selfTest() {
   assert.throws(() => verify(r,a,b.map(t => t + 1n)))
   assert.throws(() => stamps('1\n0','ms','A'), /倒退/)
   assert.throws(() => stamps('0.0000001','ms','B'), /精度/)
-  console.log('自检通过，3 份有效摘要，拒绝 '+edits.length+' 份篡改摘要及 3 份异常输入。')
+  console.log('自检通过，3 份有效摘要，拒绝 '+edits.length+' 份篡改摘要及 4 份异常输入。')
 }
 
 async function main() {

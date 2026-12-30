@@ -10,6 +10,25 @@ test "epoch nanoseconds survive decimal conversion" {
 }
 
 ///|
+test "mixed physical line endings preserve row identity and time order" {
+  let xs = parse_stream(
+    "\u{feff}timestamp,tag\r0,📷\r\n# note\r\r1,b\n2,c\r", "ns", "A",
+  )
+  assert_eq(xs.length(), 3)
+  assert_eq(xs[0].line, 2)
+  assert_eq(xs[1].line, 5)
+  assert_eq(xs[2].line, 6)
+  assert_eq(xs[2].ns, 2L)
+  let reason = try {
+    ignore(parse_stream("t\r\n2,a\r\r\n1,b", "ns", "B"))
+    ""
+  } catch {
+    Invalid(message) => message
+  }
+  assert_eq(reason, "B第 4 行时钟倒退，请分段导入。")
+}
+
+///|
 test "bounds, fractional units and malformed numbers" {
   assert_eq(
     decimal_ns("9000000000000000000", 0, false),
